@@ -73,7 +73,7 @@ def _cross_process_lock(path: Path | None):
         yield
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a+") as fh:
+    with open(path.with_name(path.name + ".lock"), "a+") as fh:
         _fcntl.flock(fh.fileno(), _fcntl.LOCK_EX)
         try:
             yield
@@ -107,7 +107,12 @@ class Broker:
             self._apply_state(self._read_state_file())
 
     def _read_state_file(self) -> dict[str, Any]:
-        saved = json.loads(self._state_path.read_text())
+        try:
+            saved = json.loads(self._state_path.read_text())
+        except (OSError, ValueError) as exc:
+            raise CapabilityError("broker state unreadable - refusing to load") from exc
+        if not isinstance(saved, dict):
+            raise CapabilityError("broker state malformed - refusing to load")
         sig = saved.pop("sig", None)
         if sig is None or not self._signer.verify(saved, sig):
             raise CapabilityError(
@@ -162,59 +167,62 @@ class Broker:
         if not _valid_rights(rights):
             raise CapabilityError(
                 "malformed rights: each right needs method and resource strings")
-        cap_id = uuid.uuid4().hex
-        if parent is not None:
-            # GAP-013: parent validation happens entirely inside the
-            # authorization boundary. Malformed, foreign, expired and
-            # revoked parents are refused with CapabilityError.
-            if not isinstance(parent, dict):
-                raise CapabilityError("malformed parent capability")
-            missing = [f for f in _REQUIRED_PARENT_FIELDS if f not in parent]
-            if missing:
-                raise CapabilityError(
-                    "malformed parent capability: missing "
-                    + ", ".join(missing))
-            if not _valid_rights(parent["rights"]):
-                raise CapabilityError(
-                    "malformed parent capability: bad rights")
-            self._check_signature(parent)
-            if time.time() > parent["expires"]:
-                raise CapabilityError("parent expired")
-            root = self._lineage.get(parent["id"])
-            if root is None:
-                # A capability signed with the same key but issued by a
-                # different broker (its lineage was never recorded here)
-                # is a foreign capability, not a valid parent.
-                raise CapabilityError(
-                    "parent capability unknown to this broker (foreign lineage)")
-            parent_rights = {(r["method"], r["resource"]) for r in parent["rights"]}
-            for r in rights:
-                if (r["method"], r["resource"]) not in parent_rights:
-                    raise CapabilityError("attenuation cannot amplify rights")
-            if parent["id"] in self._revoked or root in self._revoked:
-                raise CapabilityError("parent revoked")
-        else:
-            root = cap_id
-            self._root_limits[root] = rate_limit
-        expires = time.time() + ttl_seconds
-        if parent is not None:
-            # Attenuation must not amplify duration either: a child can
-            # never outlive its parent (probe C2). With the expired-parent
-            # refusal above, this can only clamp, never resurrect.
-            expires = min(expires, parent["expires"])
-        cap = {
-            "id": cap_id,
-            "root": root,
-            "parent_id": parent["id"] if parent else None,
-            "subject": subject,
-            "rights": copy.deepcopy(rights),
-            "expires": expires,
-            "rate_limit": rate_limit,
-        }
-        cap["sig"] = self._sign(cap)
-        self._lineage[cap_id] = root
-        self._persist()
-        return cap
+        with self._lock, _cross_process_lock(self._state_path):
+            if self._state_path is not None and self._state_path.exists():
+                self._apply_state(self._read_state_file())
+            cap_id = uuid.uuid4().hex
+            if parent is not None:
+                # GAP-013: parent validation happens entirely inside the
+                # authorization boundary. Malformed, foreign, expired and
+                # revoked parents are refused with CapabilityError.
+                if not isinstance(parent, dict):
+                    raise CapabilityError("malformed parent capability")
+                missing = [f for f in _REQUIRED_PARENT_FIELDS if f not in parent]
+                if missing:
+                    raise CapabilityError(
+                        "malformed parent capability: missing "
+                        + ", ".join(missing))
+                if not _valid_rights(parent["rights"]):
+                    raise CapabilityError(
+                        "malformed parent capability: bad rights")
+                self._check_signature(parent)
+                if time.time() > parent["expires"]:
+                    raise CapabilityError("parent expired")
+                root = self._lineage.get(parent["id"])
+                if root is None:
+                    # A capability signed with the same key but issued by a
+                    # different broker (its lineage was never recorded here)
+                    # is a foreign capability, not a valid parent.
+                    raise CapabilityError(
+                        "parent capability unknown to this broker (foreign lineage)")
+                parent_rights = {(r["method"], r["resource"]) for r in parent["rights"]}
+                for r in rights:
+                    if (r["method"], r["resource"]) not in parent_rights:
+                        raise CapabilityError("attenuation cannot amplify rights")
+                if parent["id"] in self._revoked or root in self._revoked:
+                    raise CapabilityError("parent revoked")
+            else:
+                root = cap_id
+                self._root_limits[root] = rate_limit
+            expires = time.time() + ttl_seconds
+            if parent is not None:
+                # Attenuation must not amplify duration either: a child can
+                # never outlive its parent (probe C2). With the expired-parent
+                # refusal above, this can only clamp, never resurrect.
+                expires = min(expires, parent["expires"])
+            cap = {
+                "id": cap_id,
+                "root": root,
+                "parent_id": parent["id"] if parent else None,
+                "subject": subject,
+                "rights": copy.deepcopy(rights),
+                "expires": expires,
+                "rate_limit": rate_limit,
+            }
+            cap["sig"] = self._sign(cap)
+            self._lineage[cap_id] = root
+            self._persist_locked()
+            return cap
 
     def _check_signature(self, cap: dict[str, Any]) -> None:
         body = {k: v for k, v in cap.items() if k != "sig"}
@@ -222,8 +230,11 @@ class Broker:
             raise CapabilityError("bad signature")
 
     def revoke(self, cap_id: str) -> None:
-        self._revoked.add(cap_id)
-        self._persist()
+        with self._lock, _cross_process_lock(self._state_path):
+            if self._state_path is not None and self._state_path.exists():
+                self._apply_state(self._read_state_file())
+            self._revoked.add(cap_id)
+            self._persist_locked()
 
     def _lineage_revoked(self, cap: dict[str, Any]) -> bool:
         return cap["id"] in self._revoked or cap["root"] in self._revoked
@@ -243,15 +254,13 @@ class Broker:
         if not isinstance(cap, dict):
             raise CapabilityError("malformed capability")
         self._check_signature(cap)
-        if not isinstance(cap.get("root"), str):
+        if not isinstance(cap.get("id"), str) or not isinstance(cap.get("root"), str):
             raise CapabilityError("malformed capability: missing root")
         expires = cap.get("expires")
         if not isinstance(expires, (int, float)):
             raise CapabilityError("malformed capability: missing expires")
         if time.time() > expires:
             raise CapabilityError("expired")
-        if self._lineage_revoked(cap):
-            raise CapabilityError("revoked (lineage)")
         self._check_right(cap, method, resource)
         limit = cap.get("rate_limit")
         if not isinstance(limit, int) or limit <= 0:
@@ -265,6 +274,10 @@ class Broker:
             if self._state_path is not None and self._state_path.exists():
                 self._apply_state(self._read_state_file())
             root = cap["root"]
+            if self._lineage.get(cap["id"]) != root:
+                raise CapabilityError("capability unknown to this broker (foreign lineage)")
+            if self._lineage_revoked(cap):
+                raise CapabilityError("revoked (lineage)")
             if self._usage.get(root, 0) >= self._root_limits.get(root, limit):
                 raise CapabilityError("rate limit (lineage)")
             self._usage[root] = self._usage.get(root, 0) + 1

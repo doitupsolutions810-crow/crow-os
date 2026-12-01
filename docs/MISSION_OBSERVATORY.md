@@ -15,3 +15,7 @@ Source registry: Crow OS ROADMAP.md (v0.8 custom agents, v0.14 fleet, v0.16.9 ca
 ## Integrated hardening lineage
 
 Core agent registry, model resolution, network safeguards, worker repair and request handling incorporate the reviewed changes from [Crow OS PR #10](https://github.com/doitupsolutions810-crow/crow-os/pull/10) (commit `07af8d0d76198367a79d6674ba907a103fc724b8`). Workspace infrastructure remains in its original PR. Combined changes require a fresh full CI run.
+
+## Probe integrity follow-up
+
+CI run 46666151598 had green unit jobs but three hidden probe failures (rounds 4, 7, 19). The follow-up refuses foreign-broker capabilities, keeps cross-process locks on a stable sidecar inode, reloads shared state before mutation, preserves redirect guard compatibility, and requires explicitly authorized trusted connector catalogs during agent creation. The runner now fails on reported incomplete probe counts as well as nonzero exits. Fresh CI is required for this follow-up.

@@ -12,6 +12,17 @@ for h in probes/edge_harness.py probes/edge_harness2.py probes/edge_harness3.py 
     printf '%s\n' "$output"
     exit 1
   fi
-  printf '%s\n' "$output" | tail -1
+  summary=$(printf '%s\n' "$output" | tail -1)
+  # Legacy probes print failures but some exit zero. Require the final
+  # reported count to be a nonzero, complete pass, and no FAIL line.
+  if ! printf '%s\n' "$summary" | awk '{ split($1,n,"/"); if ($1 !~ /^[0-9]+\/[0-9]+$/ || n[2]+0 <= 0 || n[1]+0 != n[2]+0 || $0 !~ /passed/) exit 1 }'; then
+    printf '%s\n' "$output"
+    exit 1
+  fi
+  if printf '%s\n' "$output" | grep -Eq '^FAIL([[:space:]]|:)' ; then
+    printf '%s\n' "$output"
+    exit 1
+  fi
+  printf '%s\n' "$summary"
 done
 echo "ALL CHECKS DONE"

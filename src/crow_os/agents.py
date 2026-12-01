@@ -149,11 +149,14 @@ class AgentRegistry:
         # describe that catalog but can never expand it.
         if extra_tools is not None and any(item not in catalog for item in extra_tools):
             raise AgentError("extra_tools contains a tool outside the trusted catalog")
+        # Connector grants require an explicit operator-side catalog as well
+        # as membership in the kernel-owned trusted provider catalog.
+        creation_catalog = set(TOOLS) | (set(extra_tools or []) & catalog)
         grants: list[str] = []
         for tool in tools or []:
             if not isinstance(tool, str) or not tool or _has_control_chars(tool):
                 raise AgentError("tool names must be non-empty strings")
-            if tool not in catalog:
+            if tool not in creation_catalog:
                 raise AgentError(f"unknown tool: {tool}")
             if tool not in grants:
                 grants.append(tool)

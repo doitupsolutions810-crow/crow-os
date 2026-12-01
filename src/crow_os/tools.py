@@ -181,10 +181,10 @@ class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
 
 
 class _GuardedRedirectHandler(urllib.request.HTTPRedirectHandler):
-    def __init__(self, allow_private: bool, pins: dict[str, list[str]]):
+    def __init__(self, allow_private: bool, pins: dict[str, list[str]] | None = None):
         super().__init__()
         self._allow_private = allow_private
-        self._pins = pins
+        self._pins = pins if pins is not None else {}
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         parsed = urllib.parse.urlsplit(newurl)
