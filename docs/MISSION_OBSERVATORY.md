@@ -19,3 +19,5 @@ Core agent registry, model resolution, network safeguards, worker repair and req
 ## Probe integrity follow-up
 
 CI run 46666151598 had green unit jobs but three hidden probe failures (rounds 4, 7, 19). The follow-up refuses foreign-broker capabilities, keeps cross-process locks on a stable sidecar inode, reloads shared state before mutation, preserves redirect guard compatibility, and requires explicitly authorized trusted connector catalogs during agent creation. The runner now fails on reported incomplete probe counts as well as nonzero exits. Fresh CI is required for this follow-up.
+
+Revision: foreign-lineage rejection is restricted to persistent brokers; stateless Ed25519 public-key verification retains its previous contract. CI caught the distinction and an undersized test-only HMAC key; both are corrected without removing tests.

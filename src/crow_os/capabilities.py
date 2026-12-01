@@ -274,7 +274,9 @@ class Broker:
             if self._state_path is not None and self._state_path.exists():
                 self._apply_state(self._read_state_file())
             root = cap["root"]
-            if self._lineage.get(cap["id"]) != root:
+            # Persistent brokers own their lineage state. A stateless
+            # public-key verifier retains the signed-token verification contract.
+            if self._state_path is not None and self._lineage.get(cap["id"]) != root:
                 raise CapabilityError("capability unknown to this broker (foreign lineage)")
             if self._lineage_revoked(cap):
                 raise CapabilityError("revoked (lineage)")

@@ -16,10 +16,10 @@ class MissionSecurityRegressions(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
             rights = [{"method": "GET", "resource": "/test"}]
-            issuer = Broker(b"test-only", state_path=home / "issuer.json")
+            issuer = Broker(b"test-only-key-material-0123456789", state_path=home / "issuer.json")
             token = issuer.issue("issuer", rights, rate_limit=1)
             issuer.authorize(token, "GET", "/test")
-            foreign = Broker(b"test-only", state_path=home / "foreign.json")
+            foreign = Broker(b"test-only-key-material-0123456789", state_path=home / "foreign.json")
             with self.assertRaises(CapabilityError):
                 foreign.authorize(token, "GET", "/test")
             self.assertFalse((home / "foreign.json").exists())
@@ -29,8 +29,8 @@ class MissionSecurityRegressions(unittest.TestCase):
     def test_shared_brokers_preserve_revocations_and_budget(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "state.json"
-            a = Broker(b"test-only", state_path=path)
-            b = Broker(b"test-only", state_path=path)
+            a = Broker(b"test-only-key-material-0123456789", state_path=path)
+            b = Broker(b"test-only-key-material-0123456789", state_path=path)
             rights = [{"method": "GET", "resource": "/test"}]
             token = a.issue("issuer", rights, rate_limit=1)
             b.authorize(token, "GET", "/test")
