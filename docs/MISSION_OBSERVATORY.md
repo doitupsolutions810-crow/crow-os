@@ -11,3 +11,7 @@ Run `PYTHONPATH=src python -m unittest discover -s tests -p 'test_mission_observ
 Next gates: mission cancellation/recovery, independently evaluated cross-agent coordination, external AVRONE Daemon event ingestion, model/tool isolation, production access controls.
 
 Source registry: Crow OS ROADMAP.md (v0.8 custom agents, v0.14 fleet, v0.16.9 captured definitions); src/crow_os/runtime.py (fleet and spawn), src/crow_os/ledger.py (signed event chain); AVRONE Daemon repository README (runtime, event bus and tool integration). Test claims must be tied to the exact commit and CI run.
+
+## Integrated hardening lineage
+
+Core agent registry, model resolution, network safeguards, worker repair and request handling incorporate the reviewed changes from [Crow OS PR #10](https://github.com/doitupsolutions810-crow/crow-os/pull/10) (commit `07af8d0d76198367a79d6674ba907a103fc724b8`). Workspace infrastructure remains in its original PR. Combined changes require a fresh full CI run.
