@@ -26,7 +26,7 @@ from .federation import (FederationError, Identity, PeerStore,
 from .fs import CrowFS
 from .ledger import Ledger
 from .signers import HmacSigner
-from .llm import DEFAULT_BASE, DEFAULT_MODEL, OllamaClient
+from .llm import DEFAULT_BASE, DEFAULT_MODEL, OllamaClient, resolve_model
 from .workflow import Workflow
 from .worker import LLMWorker
 
@@ -112,10 +112,13 @@ class Kernel:
         self.outputs: dict[str, dict[str, str]] = {}  # job_id -> plan/artifact (for the Home Screen code view)
         self.fs = CrowFS(home)  # the OS file system (<home>/fs)
         self.agents = AgentRegistry(self.fs)  # user-created agents
+        from .missions import MissionRegistry
+        self.missions = MissionRegistry(self)
         self.devices = DeviceRegistry(self.fs)  # hosting devices
         self.plugins = PluginRegistry(self.fs)  # connect-apps catalog
         self.routines = RoutineStore(self.fs)  # scheduled agent runs
         self.connectors = ConnectorRegistry(self.fs, self.home)
+        self.agents.set_extra_tools_provider(self.connectors.tool_names)
         self.peers = PeerStore(self.fs)  # federation peer registry
         self._identity: Identity | None = None
         self._identity_error: str | None = None
@@ -143,7 +146,7 @@ class Kernel:
             return  # best-effort; the job already completed
         self.ledger.append("crow-os/tools", "tool.invoked", {
             "job_id": job_id, "tool": rec["tool"], "path": rec["path"],
-            "bytes": rec["bytes"]})
+            "bytes": rec["bytes"], "by": "kernel"})
         self.outputs[job_id]["saved_to"] = rec["path"]
 
     def run_llm(self, objective: str, model: str | None = None,
@@ -151,8 +154,9 @@ class Kernel:
                 job_id: str | None = None,
                 tools_enabled: bool = True) -> dict[str, Any]:
         """Full chain with an LLM behind the capability gate (v0.2)."""
+        selected_model = resolve_model(model, base_url or DEFAULT_BASE)
         client = OllamaClient(base_url=base_url or DEFAULT_BASE,
-                              model=model or DEFAULT_MODEL)
+                              model=selected_model)
         cap = self.broker.issue(
             "crow-os/kernel",
             [{"method": "EXECUTE", "resource": "jobs.debugger"},
@@ -174,7 +178,8 @@ class Kernel:
 
     def spawn_subagent(self, parent_job_id: str, agent_id: str,
                        objective: str, base_url: str | None = None,
-                       model: str | None = None) -> dict[str, Any]:
+                       model: str | None = None,
+                       delegated_tools: frozenset[str] | None = None) -> dict[str, Any]:
         """Spawn a sub-agent job from a parent job. The spawn itself is
         attested (agent.spawned links parent -> child in the signed
         ledger) and depth-capped, so delegation trees stay shallow
@@ -200,12 +205,16 @@ class Kernel:
         # first gives a clean refusal with no attestation.
         with self.agents.lock:
             agent = self.agents.get(agent_id)  # validate BEFORE attesting
+            if delegated_tools is not None:
+                agent = {**agent, "tools": [t for t in agent.get("tools", [])
+                                             if t in delegated_tools]}
             child_id = self.workflow.create_job(
                 objective, chain=[agent_id, "governance"])
             self._spawn_depth[child_id] = depth
             self.ledger.append("crow-os/kernel", "agent.spawned", {
                 "parent_job_id": parent_job_id, "child_job_id": child_id,
-                "agent": agent_id, "depth": depth})
+                "agent": agent_id, "depth": depth,
+                "granted_tools": list(agent.get("tools", []))})
         return self.run_agent(objective, agent_id, model=model,
                               base_url=base_url, job_id=child_id,
                               agent=agent)
@@ -242,17 +251,21 @@ class Kernel:
                    for t in agent.get("tools") or []]
         cap = self.broker.issue("crow-os/kernel", rights,
                                 ttl_seconds=900, rate_limit=20)
+        selected_model = resolve_model(model or agent.get("model"), base_url or DEFAULT_BASE)
         client = OllamaClient(base_url=base_url or DEFAULT_BASE,
-                              model=model or agent.get("model") or DEFAULT_MODEL)
+                              model=selected_model)
         from .tools import ToolRunner
         tools = ToolRunner(self.broker, cap,
                            allow_private=self.allow_private_tools) \
             if tools_enabled and "net.fetch" in (agent.get("tools") or []) else None
         spawner = None
         if tools_enabled and "agent.spawn" in (agent.get("tools") or []):
-            spawner = lambda parent_id, sub_id, sub_obj: \
-                self.spawn_subagent(parent_id, sub_id, sub_obj,
-                                    base_url=base_url, model=model)
+            delegated_tools = frozenset(agent.get("tools") or [])
+            def spawner(parent_id, sub_id, sub_obj):
+                self.broker.authorize(cap, "TOOL", "agent.spawn")
+                return self.spawn_subagent(parent_id, sub_id, sub_obj,
+                                           base_url=base_url, model=model,
+                                           delegated_tools=delegated_tools)
         from .tools import FileTools
         file_tools = FileTools(self.broker, cap, self.fs) \
             if tools_enabled and any(t.startswith("fs.")
@@ -435,7 +448,9 @@ class Kernel:
     # -- fleet --------------------------------------------------------------
     def fleet_run(self, objective: str, agent_ids: list[str],
                   base_url: str | None = None, model: str | None = None,
-                  job_id: str | None = None) -> dict[str, Any]:
+                  job_id: str | None = None,
+                  captured_agents: dict[str, dict] | None = None,
+                  tools_enabled: bool = True) -> dict[str, Any]:
         """Dispatch one objective across several agents in parallel.
 
         Every member runs its own governed [agent, governance] job;
@@ -456,7 +471,10 @@ class Kernel:
         # The lock is released before any member runs (same
         # semantics as Round 28 / spawn above).
         with self.agents.lock:
-            captured = {aid: self.agents.get(aid) for aid in agent_ids}
+            captured = (captured_agents if captured_agents is not None else
+                        {aid: self.agents.get(aid) for aid in agent_ids})
+            if set(captured) != set(agent_ids):
+                raise ValueError("captured fleet members mismatch")
             if job_id is None:
                 job_id = self.workflow.create_job(
                     objective, chain=["fleet", "governance"])
@@ -473,8 +491,11 @@ class Kernel:
             try:
                 results[cid] = self.run_agent(objective, aid, model=model,
                                               base_url=base_url, job_id=cid,
-                                              agent=captured[aid])
+                                              agent=captured[aid], tools_enabled=tools_enabled)
             except Exception as e:  # noqa: BLE001 - a crashed member is a failed member
+                if self.workflow.get(cid)["status"] == "running":
+                    self.workflow.report(cid, self.workflow.expected_role(cid),
+                                         False, "fleet worker raised")
                 results[cid] = {"job_id": cid, "status": "failed",
                                 "error": f"{type(e).__name__}: {e}"}
         threads = [_threading.Thread(target=_run, args=m) for m in members]

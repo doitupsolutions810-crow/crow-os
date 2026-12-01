@@ -18,7 +18,10 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__
-from .llm import DEFAULT_BASE, DEFAULT_MODEL, LLMUnavailable, OllamaClient
+from .llm import (
+    DEFAULT_BASE, DEFAULT_MODEL, MODEL_FROM_ENV, LLMUnavailable, OllamaClient,
+    pick_local_model, same_model,
+)
 from .runtime import Kernel
 
 HOME_HTML = Path(__file__).with_name("home.html")
@@ -36,21 +39,25 @@ class HomeServer:
         client = OllamaClient()
         try:
             h = client.health()
-            return {"reachable": True, "base": DEFAULT_BASE,
-                    "active": DEFAULT_MODEL, "installed": h["models"],
-                    "active_installed": h["model_present"]}
+            installed = h.get("models") or []
+            active = DEFAULT_MODEL if MODEL_FROM_ENV else (pick_local_model(installed) or DEFAULT_MODEL)
+            active_installed = any(same_model(active, name) for name in installed)
+            return {"reachable": True, "base": client.base_url,
+                    "active": active, "installed": installed,
+                    "active_installed": active_installed}
         except LLMUnavailable as e:
-            return {"reachable": False, "base": DEFAULT_BASE,
+            return {"reachable": False, "base": client.base_url,
                     "active": DEFAULT_MODEL, "installed": [],
                     "active_installed": False, "error": str(e)}
 
     def status(self) -> dict[str, Any]:
         verdict = self.kernel.ledger.verify()
+        ollama = self.model_info()
         return {
             "version": __version__,
             "home": str(self.kernel.home),
-            "model": DEFAULT_MODEL,
-            "ollama": self.model_info(),
+            "model": ollama["active"],
+            "ollama": ollama,
             "ledger": {"ok": verdict["ok"], "entries": verdict["entries"],
                        "errors": verdict["errors"][:5]},
             "jobs": len(self.kernel.workflow.jobs()),
@@ -79,7 +86,8 @@ class HomeServer:
             return {"started": True, "mode": "agent", "agent": agent["id"],
                     "job": self.kernel.workflow.get(job_id)}
         if mode == "auto":
-            mode = "llm" if self.model_info()["reachable"] else "demo"
+            info = self.model_info()
+            mode = "llm" if info["reachable"] and info["active_installed"] else "demo"
         job_id = self.kernel.workflow.create_job(objective)
         if mode == "llm":
             target = lambda: self.kernel.run_llm(objective, model=model, job_id=job_id, tools_enabled=tools_enabled)  # noqa: E731
@@ -117,6 +125,12 @@ class HomeServer:
 
 def make_handler(home: HomeServer):
     class Handler(BaseHTTPRequestHandler):
+        MAX_REQUEST_BYTES = 1_048_576
+
+        def end_headers(self):
+            self._response_started = True
+            super().end_headers()
+
         def _json(self, code: int, obj: Any) -> None:
             body = json.dumps(obj).encode()
             self.send_response(code)
@@ -125,7 +139,56 @@ def make_handler(home: HomeServer):
             self.end_headers()
             self.wfile.write(body)
 
+        def _body_object(self) -> dict[str, Any] | None:
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if length < 0:
+                    self._json(400, {"error": "invalid Content-Length"})
+                    return None
+                if length > self.MAX_REQUEST_BYTES:
+                    self._json(413, {"error": "request body too large"})
+                    return None
+                payload = json.loads(self.rfile.read(length) or b"{}")
+            except (ValueError, json.JSONDecodeError, UnicodeDecodeError):
+                self._json(400, {"error": "body must be JSON"})
+                return None
+            if not isinstance(payload, dict):
+                self._json(400, {"error": "body must be a JSON object"})
+                return None
+            return payload
+
+        def _server_error(self, error: Exception) -> None:
+            self.log_error("request failed (%s)", type(error).__name__)
+            if getattr(self, "_response_started", False):
+                self.close_connection = True
+                return
+            try:
+                self._json(500, {"error": "internal server error"})
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                self.close_connection = True
+
         def do_GET(self):  # noqa: N802
+            self._response_started = False
+            try:
+                self._do_GET()
+            except Exception as error:  # noqa: BLE001 - never drop a request thread
+                self._server_error(error)
+
+        def do_POST(self):  # noqa: N802
+            self._response_started = False
+            try:
+                self._do_POST()
+            except Exception as error:  # noqa: BLE001 - never drop a request thread
+                self._server_error(error)
+
+        def do_DELETE(self):  # noqa: N802
+            self._response_started = False
+            try:
+                self._do_DELETE()
+            except Exception as error:  # noqa: BLE001 - never drop a request thread
+                self._server_error(error)
+
+        def _do_GET(self):  # noqa: N802
             u = urlparse(self.path)
             if u.path == "/":
                 body = HOME_HTML.read_bytes()
@@ -198,6 +261,21 @@ def make_handler(home: HomeServer):
                      "installed": info["installed"]}),
                     "hosting": {"serving": home.port is not None,
                                 "port": home.port}})
+            elif u.path == "/api/swarms" or u.path == "/api/missions" or u.path.startswith("/api/missions/"):
+                from .missions import MissionError
+                from .ledger import LedgerError
+                try:
+                    if u.path == "/api/swarms":
+                        result = {"swarms": home.kernel.missions.list()}
+                    elif u.path == "/api/missions":
+                        result = {"missions": home.kernel.missions.recent()}
+                    else:
+                        result = home.kernel.missions.observe(u.path.rsplit("/", 1)[-1])
+                    return self._json(200, result)
+                except MissionError as e:
+                    return self._json(404, {"error": str(e)})
+                except LedgerError:
+                    return self._json(409, {"error": "ledger verification failed"})
             elif u.path == "/api/agents":
                 self._json(200, {"agents": home.kernel.agents.list()})
             elif u.path == "/api/fs":
@@ -231,7 +309,7 @@ def make_handler(home: HomeServer):
             else:
                 self._json(404, {"error": "not found"})
 
-        def do_DELETE(self):  # noqa: N802
+        def _do_DELETE(self):  # noqa: N802
             u = urlparse(self.path)
             if u.path.startswith("/api/routines/"):
                 from .routines import RoutineError
@@ -256,13 +334,14 @@ def make_handler(home: HomeServer):
                     return self._json(404, {"error": str(e)})
             return self._json(404, {"error": "not found"})
 
-        def do_POST(self):  # noqa: N802
+        def _do_POST(self):  # noqa: N802
             u = urlparse(self.path)
             if u.path == "/api/agents":
                 from .agents import AgentError
                 try:
-                    length = int(self.headers.get("Content-Length") or 0)
-                    payload = json.loads(self.rfile.read(length) or b"{}")
+                    payload = self._body_object()
+                    if payload is None:
+                        return
                     agent = home.kernel.agents.create(
                         payload.get("name"), payload.get("instructions"),
                         model=payload.get("model"),
@@ -278,8 +357,9 @@ def make_handler(home: HomeServer):
                 from .routines import RoutineError
                 from .agents import AgentError
                 try:
-                    length = int(self.headers.get("Content-Length") or 0)
-                    payload = json.loads(self.rfile.read(length) or b"{}")
+                    payload = self._body_object()
+                    if payload is None:
+                        return
                     if u.path == "/api/routines":
                         routine = home.kernel.create_routine(
                             payload.get("name"), payload.get("agent"),
@@ -296,11 +376,41 @@ def make_handler(home: HomeServer):
                     return self._json(400, {"error": "body must be JSON"})
                 except (RoutineError, AgentError) as e:
                     return self._json(400, {"error": str(e)})
+            if u.path == "/api/swarms" or (u.path.startswith("/api/swarms/") and u.path.endswith("/dispatch")):
+                from .missions import MissionError
+                from .ledger import LedgerError
+                try:
+                    size = int(self.headers.get("Content-Length") or 0)
+                    if not 0 < size <= 65536:
+                        return self._json(400, {"error": "invalid body length"})
+                    payload = json.loads(self.rfile.read(size))
+                    if not isinstance(payload, dict):
+                        raise MissionError("body must be an object")
+                    if u.path == "/api/swarms":
+                        swarm = home.kernel.missions.create(payload.get("name"), payload.get("agents"))
+                        return self._json(201, {"swarm": swarm})
+                    swarm_id = u.path.split("/")[3]
+                    objective = payload.get("objective")
+                    enabled = payload.get("tools", True)
+                    job_id, captured = home.kernel.missions.prepare(swarm_id, objective, enabled)
+                    target = lambda: home.kernel.fleet_run(objective, list(captured),
+                        job_id=job_id, captured_agents=captured, tools_enabled=enabled)
+                    t = threading.Thread(target=home._guarded, args=(job_id, target), daemon=True)
+                    t.start()
+                    home._threads.append(t)
+                    return self._json(202, {"job_id": job_id, "started": True})
+                except MissionError as e:
+                    return self._json(400, {"error": str(e)})
+                except (ValueError, UnicodeError):
+                    return self._json(400, {"error": "invalid swarm or mission request"})
+                except LedgerError:
+                    return self._json(409, {"error": "ledger verification failed"})
             if u.path == "/api/fleet":
                 from .agents import AgentError
                 try:
-                    length = int(self.headers.get("Content-Length") or 0)
-                    payload = json.loads(self.rfile.read(length) or b"{}")
+                    payload = self._body_object()
+                    if payload is None:
+                        return
                     objective = payload.get("objective")
                     agents = payload.get("agents")
                     if not isinstance(objective, str) or not objective.strip():
@@ -325,8 +435,9 @@ def make_handler(home: HomeServer):
             if u.path.startswith("/api/connectors/"):
                 from .connectors import ConnectorError
                 try:
-                    length = int(self.headers.get("Content-Length") or 0)
-                    payload = json.loads(self.rfile.read(length) or b"{}")
+                    payload = self._body_object()
+                    if payload is None:
+                        return
                     status = home.kernel.connectors.configure(
                         u.path.rsplit("/", 1)[-1], payload.get("base_url"))
                 except (ValueError, json.JSONDecodeError):
@@ -337,8 +448,9 @@ def make_handler(home: HomeServer):
             if u.path == "/api/peers":
                 from .federation import FederationError
                 try:
-                    length = int(self.headers.get("Content-Length") or 0)
-                    payload = json.loads(self.rfile.read(length) or b"{}")
+                    payload = self._body_object()
+                    if payload is None:
+                        return
                     peer = home.kernel.peers.register(
                         payload.get("name"), payload.get("url"),
                         payload.get("pubkey"))
@@ -350,8 +462,9 @@ def make_handler(home: HomeServer):
             if u.path == "/api/federation/dispatch":
                 from .federation import FederationError
                 try:
-                    length = int(self.headers.get("Content-Length") or 0)
-                    payload = json.loads(self.rfile.read(length) or b"{}")
+                    payload = self._body_object()
+                    if payload is None:
+                        return
                     reply = home.kernel.federation_dispatch(
                         payload.get("peer"), payload.get("agent"),
                         payload.get("objective"))
@@ -364,8 +477,9 @@ def make_handler(home: HomeServer):
                 from .federation import FederationError, verify_incoming
                 from .agents import AgentError
                 try:
-                    length = int(self.headers.get("Content-Length") or 0)
-                    payload = json.loads(self.rfile.read(length) or b"{}")
+                    payload = self._body_object()
+                    if payload is None:
+                        return
                     peer = verify_incoming(home.kernel.peers, payload)
                     # Round 27: agent existence is validated BEFORE the
                     # replay check. federation_receive used to be the
@@ -416,8 +530,9 @@ def make_handler(home: HomeServer):
             if u.path == "/api/plugins":
                 from .plugins import PluginError
                 try:
-                    length = int(self.headers.get("Content-Length") or 0)
-                    payload = json.loads(self.rfile.read(length) or b"{}")
+                    payload = self._body_object()
+                    if payload is None:
+                        return
                     home.kernel.plugins.set_asserted(
                         payload.get("id"), bool(payload.get("connected")))
                 except (ValueError, json.JSONDecodeError):
@@ -428,8 +543,9 @@ def make_handler(home: HomeServer):
             if u.path == "/api/devices":
                 from .devices import DeviceError
                 try:
-                    length = int(self.headers.get("Content-Length") or 0)
-                    payload = json.loads(self.rfile.read(length) or b"{}")
+                    payload = self._body_object()
+                    if payload is None:
+                        return
                     device = home.kernel.devices.register(
                         payload.get("name"), payload.get("kind", "device"),
                         payload.get("address", ""))
@@ -441,8 +557,9 @@ def make_handler(home: HomeServer):
             if u.path == "/api/spawn":
                 from .agents import AgentError
                 try:
-                    length = int(self.headers.get("Content-Length") or 0)
-                    payload = json.loads(self.rfile.read(length) or b"{}")
+                    payload = self._body_object()
+                    if payload is None:
+                        return
                     agent_id = payload.get("agent")
                     objective = payload.get("objective")
                     parent = payload.get("parent")
@@ -480,8 +597,9 @@ def make_handler(home: HomeServer):
             if u.path != "/api/run":
                 return self._json(404, {"error": "not found"})
             try:
-                length = int(self.headers.get("Content-Length") or 0)
-                payload = json.loads(self.rfile.read(length) or b"{}")
+                payload = self._body_object()
+                if payload is None:
+                    return
             except (ValueError, json.JSONDecodeError):
                 return self._json(400, {"error": "body must be JSON"})
             objective = payload.get("objective")
