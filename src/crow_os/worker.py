@@ -260,6 +260,9 @@ class AgentWorker:
                                          "job_id": child["job_id"],
                                          "status": child["status"]})
                         except Exception as e:  # noqa: BLE001 - fail soft
+                            self.ledger.append("crow-os/kernel", "agent.delegation_denied", {
+                                "job_id": job_id, "agent": m.group(1),
+                                "reason": type(e).__name__})
                             subs.append({"agent": m.group(1),
                                          "error": f"{type(e).__name__}: {e}"})
                 if subs and outputs is not None:

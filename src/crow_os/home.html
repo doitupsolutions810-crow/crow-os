@@ -177,6 +177,27 @@
     <button id="agcreate" type="submit">Create agent</button>
     <div class="hint" id="agerr"></div>
   </form>
+  <details id="swarm-studio" style="padding:8px">
+    <summary style="cursor:pointer">Swarm Studio</summary>
+    <p class="hint">Save 1–8 existing agents, then dispatch a mission.</p>
+    <form id="swarm-create">
+      <input id="swarm-name" required maxlength="60" placeholder="Swarm name" style="width:100%">
+      <select id="swarm-members" multiple size="4" aria-label="Select agents" style="width:100%"></select>
+      <button type="submit">Save swarm</button>
+      <button type="button" id="swarm-refresh">Refresh agents</button>
+    </form>
+    <form id="swarm-dispatch">
+      <select id="swarm-choice" aria-label="Saved swarm" required style="width:100%"></select>
+      <textarea id="mission-objective" required maxlength="10000" rows="3" style="width:100%" placeholder="Mission objective"></textarea>
+      <button type="submit">Dispatch mission</button>
+    </form>
+    <div id="swarm-info" class="hint" role="status"></div>
+    <h4>Mission Observatory</h4>
+    <select id="mission-choice" aria-label="Mission to observe" style="width:100%"></select>
+    <div id="mission-summary" class="hint"></div>
+    <div id="mission-nodes" style="max-height:150px;overflow:auto"></div>
+    <div id="mission-events" style="max-height:240px;overflow:auto;font-size:11px;overflow-wrap:anywhere"></div>
+  </details>
   <div id="railfoot"><span class="avatar">B</span><span>Brandon</span>
     <button class="iconbtn" id="setbtn2" title="Settings">⚙️</button>
     <span class="devonly" style="font-size:11px">🤖 <b id="footmodel">—</b> · <span id="footbase">Ollama: —</span></span>
@@ -727,6 +748,74 @@ refreshStatus().then(async ()=>{
   }
   refreshLedger();
 });
+
+/* Saved swarms and mission events from the real local ledger. */
+async function missionApi(path, body){
+  const options=body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)};
+  const response=await fetch(path,options);
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||"Request failed");
+  return data;
+}
+function replaceOptions(select,items,value,label){
+  const old=new Set([...select.selectedOptions].map(x=>x.value));
+  select.replaceChildren();
+  for(const item of items){
+    const option=el("option",null,label(item));option.value=value(item);
+    select.append(option);if(old.has(option.value))option.selected=true;
+  }
+}
+async function refreshSwarms(){
+  try{
+    const [agents,swarms,missions]=await Promise.all([missionApi("/api/agents"),missionApi("/api/swarms"),missionApi("/api/missions")]);
+    replaceOptions($("#swarm-members"),agents.agents,a=>a.id,a=>a.name);
+    replaceOptions($("#swarm-choice"),swarms.swarms,s=>s.id,s=>s.name+" · "+s.agents.length+" agents");
+    replaceOptions($("#mission-choice"),missions.missions,m=>m.job_id,m=>m.name+" · "+m.job_id);
+    await observeMission();
+  }catch(e){$("#swarm-info").textContent=e.message;}
+}
+async function observeMission(){
+  const id=$("#mission-choice").value;if(!id)return;
+  try{
+    const m=await missionApi("/api/missions/"+encodeURIComponent(id));
+    if($("#mission-choice").value!==id)return;
+    $("#mission-summary").textContent=m.mission.name+" · "+m.status+" · ledger checked · "+m.event_count+" events";
+    const nodes=$("#mission-nodes");nodes.replaceChildren();
+    for(const n of m.nodes){
+      const edge=m.edges.find(e=>e.child===n.id);
+      const row=el("div","hint",(edge?edge.agent+" ← "+edge.parent:"Mission lead")+" · "+n.id+" · "+n.status);
+      nodes.append(row);
+    }
+    const events=$("#mission-events");events.replaceChildren();
+    for(const e of m.events.slice(-50).reverse()){
+      const row=el("div","hint","#"+e.seq+" "+e.kind+" · "+e.job_id+" · "+JSON.stringify(e.detail));
+      row.title=e.digest;events.append(row);
+    }
+  }catch(e){$("#mission-summary").textContent="Unavailable: "+e.message;$("#mission-nodes").replaceChildren();$("#mission-events").replaceChildren();}
+}
+$("#swarm-create").addEventListener("submit",async e=>{
+  e.preventDefault();
+  try{
+    const ids=[...$("#swarm-members").selectedOptions].map(o=>o.value);
+    const d=await missionApi("/api/swarms",{name:$("#swarm-name").value,agents:ids});
+    $("#swarm-info").textContent="Saved "+d.swarm.name;await refreshSwarms();$("#swarm-choice").value=d.swarm.id;
+  }catch(e){$("#swarm-info").textContent=e.message;}
+});
+$("#swarm-dispatch").addEventListener("submit",async e=>{
+  e.preventDefault();const button=e.target.querySelector("button[type=submit]");button.disabled=true;
+  try{
+    const id=$("#swarm-choice").value;if(!id)throw new Error("Select a saved swarm");
+    const d=await missionApi("/api/swarms/"+encodeURIComponent(id)+"/dispatch",
+      {objective:$("#mission-objective").value,tools:$("#hud-tools").checked});
+    $("#swarm-info").textContent="Mission queued: "+d.job_id;
+    await refreshSwarms();$("#mission-choice").value=d.job_id;await observeMission();
+  }catch(e){$("#swarm-info").textContent=e.message;}finally{button.disabled=false;}
+});
+$("#swarm-refresh").addEventListener("click",refreshSwarms);
+$("#mission-choice").addEventListener("change",observeMission);
+$("#swarm-studio").addEventListener("toggle",()=>{if($("#swarm-studio").open)refreshSwarms();});
+setInterval(()=>{if($("#swarm-studio").open)observeMission();},2000);
+
 </script>
 </body>
 </html>

@@ -100,7 +100,13 @@ class Ledger:
         errors: list[str] = []
         entries: list[dict[str, Any]] = []
         prev_digest = None
-        for i, line in enumerate(self.path.read_text().splitlines()):
+        try:
+            with self._lock, self.path.open("r") as f:
+                fcntl.flock(f, fcntl.LOCK_SH)
+                snapshot = f.read()
+        except OSError:
+            return {"ok": False, "entries": 0, "errors": ["ledger unavailable"]}
+        for i, line in enumerate(snapshot.splitlines()):
             if not line.strip():
                 continue
             try:
@@ -125,3 +131,28 @@ class Ledger:
                     errors.append(f"seq {e.get('seq')}: bad entry signature")
             prev_digest = e.get("digest")
         return {"ok": not errors, "entries": len(entries), "errors": errors}
+
+    def verified_read(self) -> list[dict[str, Any]]:
+        """Verify exactly the locked snapshot returned to the caller."""
+        try:
+            with self._lock, self.path.open("r") as f:
+                fcntl.flock(f, fcntl.LOCK_SH)
+                entries = [json.loads(line) for line in f if line.strip()]
+            prev = None
+            for seq, entry in enumerate(entries):
+                if not isinstance(entry, dict):
+                    raise LedgerError("malformed entry")
+                if entry.get("seq") != seq or entry.get("prev_hash") != prev:
+                    raise LedgerError("ledger sequence or chain mismatch")
+                body = {k: v for k, v in entry.items() if k not in ("digest", "sig")}
+                if _digest(body) != entry.get("digest"):
+                    raise LedgerError("ledger digest mismatch")
+                if self._signer is not None:
+                    sig = entry.get("sig")
+                    if not isinstance(sig, str) or not self._signer.verify(
+                            {k: v for k, v in entry.items() if k != "sig"}, sig):
+                        raise LedgerError("ledger signature mismatch")
+                prev = entry["digest"]
+            return entries
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+            raise LedgerError("invalid ledger snapshot") from exc

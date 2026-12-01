@@ -198,6 +198,21 @@ def make_handler(home: HomeServer):
                      "installed": info["installed"]}),
                     "hosting": {"serving": home.port is not None,
                                 "port": home.port}})
+            elif u.path == "/api/swarms" or u.path == "/api/missions" or u.path.startswith("/api/missions/"):
+                from .missions import MissionError
+                from .ledger import LedgerError
+                try:
+                    if u.path == "/api/swarms":
+                        result = {"swarms": home.kernel.missions.list()}
+                    elif u.path == "/api/missions":
+                        result = {"missions": home.kernel.missions.recent()}
+                    else:
+                        result = home.kernel.missions.observe(u.path.rsplit("/", 1)[-1])
+                    return self._json(200, result)
+                except MissionError as e:
+                    return self._json(404, {"error": str(e)})
+                except LedgerError:
+                    return self._json(409, {"error": "ledger verification failed"})
             elif u.path == "/api/agents":
                 self._json(200, {"agents": home.kernel.agents.list()})
             elif u.path == "/api/fs":
@@ -296,6 +311,35 @@ def make_handler(home: HomeServer):
                     return self._json(400, {"error": "body must be JSON"})
                 except (RoutineError, AgentError) as e:
                     return self._json(400, {"error": str(e)})
+            if u.path == "/api/swarms" or (u.path.startswith("/api/swarms/") and u.path.endswith("/dispatch")):
+                from .missions import MissionError
+                from .ledger import LedgerError
+                try:
+                    size = int(self.headers.get("Content-Length") or 0)
+                    if not 0 < size <= 65536:
+                        return self._json(400, {"error": "invalid body length"})
+                    payload = json.loads(self.rfile.read(size))
+                    if not isinstance(payload, dict):
+                        raise MissionError("body must be an object")
+                    if u.path == "/api/swarms":
+                        swarm = home.kernel.missions.create(payload.get("name"), payload.get("agents"))
+                        return self._json(201, {"swarm": swarm})
+                    swarm_id = u.path.split("/")[3]
+                    objective = payload.get("objective")
+                    enabled = payload.get("tools", True)
+                    job_id, captured = home.kernel.missions.prepare(swarm_id, objective, enabled)
+                    target = lambda: home.kernel.fleet_run(objective, list(captured),
+                        job_id=job_id, captured_agents=captured, tools_enabled=enabled)
+                    t = threading.Thread(target=home._guarded, args=(job_id, target), daemon=True)
+                    t.start()
+                    home._threads.append(t)
+                    return self._json(202, {"job_id": job_id, "started": True})
+                except MissionError as e:
+                    return self._json(400, {"error": str(e)})
+                except (ValueError, UnicodeError):
+                    return self._json(400, {"error": "invalid swarm or mission request"})
+                except LedgerError:
+                    return self._json(409, {"error": "ledger verification failed"})
             if u.path == "/api/fleet":
                 from .agents import AgentError
                 try:

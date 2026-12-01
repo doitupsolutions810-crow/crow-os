@@ -1,0 +1,13 @@
+# AVRONE mission observatory — proposed evolution
+
+The active Crow OS kernel is the source of truth; the frozen Avrone mirror is not changed.
+
+The local Home Screen adds Swarm Studio: choose 1–8 registered agents, save a named group, dispatch a mission, observe actual ledger-backed member/sub-agent links, workflow statuses, tool names and denied delegation events. Group definitions survive restarts through the signed ledger. Changes to a selected agent definition require creating a new swarm. The existing fleet execution implementation is reused. No new tool grants are introduced. Model-driven delegation intersects child grants with its parent's effective tools; direct operator dispatch retains its separate semantics.
+
+API: GET/POST /api/swarms, POST /api/swarms/{id}/dispatch, GET /api/missions, GET /api/missions/{job_id}. Dispatch returns a job ID, not a success claim. Observe returns at most the last 200 matching events (with digest and source), excludes raw tool data and model text, and refuses a broken ledger. It is observational, not a claim of private thought access or automated collusion detection. No external model provider, remote computer control, or cloud deployment is added.
+
+Run `PYTHONPATH=src python -m unittest discover -s tests -p 'test_mission_observatory.py'` then `sh scripts/check.sh python`. This is a local single-user feature: do not expose the Home Screen to the internet without independent authentication, authorization, CSRF and sandbox review.
+
+Next gates: mission cancellation/recovery, independently evaluated cross-agent coordination, external AVRONE Daemon event ingestion, model/tool isolation, production access controls.
+
+Source registry: Crow OS ROADMAP.md (v0.8 custom agents, v0.14 fleet, v0.16.9 captured definitions); src/crow_os/runtime.py (fleet and spawn), src/crow_os/ledger.py (signed event chain); AVRONE Daemon repository README (runtime, event bus and tool integration). Test claims must be tied to the exact commit and CI run.
