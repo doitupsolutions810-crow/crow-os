@@ -60,7 +60,6 @@ jobs:
         with:
           name: crow-os-fedora45-uefi-iso
           path: |
-            build/crow-os-iso/*.iso
-            build/crow-os-iso/SHA256SUMS
+            build/crow-os-iso/**
           if-no-files-found: error
           retention-days: 14
