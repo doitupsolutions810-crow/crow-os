@@ -7,7 +7,7 @@ FROM ${FEDORA_BOOTC_IMAGE}
 RUN dnf -y install \
       python3 python3-pip python3-setuptools python3-cryptography \
       podman cryptsetup openssl curl jq git \
-      grub2-efi-x64-cdboot grub2-common grub2-pc-modules \
+      grub2-efi-x64-cdboot grub2-common grub2-tools grub2-pc-modules \
       dracut-live implantisomd5 xorrisofs squashfs-tools \
     && dnf clean all
 
@@ -25,8 +25,8 @@ COPY image/systemd/crow-os-identity.service /usr/lib/systemd/system/crow-os-iden
 COPY image/scripts/provision-identity /usr/libexec/crow-os/provision-identity
 RUN chmod 0755 /usr/libexec/crow-os/provision-identity \
     && mkdir -p /etc/systemd/system/multi-user.target.wants \
-    && ln -s ../crow-os-identity.service /etc/systemd/system/multi-user.target.wants/crow-os-identity.service \
-    && ln -s ../crow-os.service /etc/systemd/system/multi-user.target.wants/crow-os.service \
+    && ln -s /usr/lib/systemd/system/crow-os-identity.service /etc/systemd/system/multi-user.target.wants/crow-os-identity.service \
+    && ln -s /usr/lib/systemd/system/crow-os.service /etc/systemd/system/multi-user.target.wants/crow-os.service \
     && mkdir -p /usr/lib/dracut/dracut.conf.d /boot/efi \
     && cp -ra /usr/lib/efi/*/*/EFI /boot/efi \
     && printf '%s\n' \
