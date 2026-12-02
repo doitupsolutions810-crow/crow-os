@@ -141,7 +141,7 @@ def _validate_body(
 ) -> None:
     if set(body) != BODY_FIELDS:
         raise PlatformEventError("event fields do not match schema version 1")
-    if isinstance(body["schema_version"], bool) or body["schema_version"] != SCHEMA_VERSION:
+    if type(body["schema_version"]) is not int or body["schema_version"] != SCHEMA_VERSION:
         raise PlatformEventError("unsupported schema_version")
     for field in ("event_id", "trace_id", "idempotency_key", "issuer",
                   "actor", "audience", "action", "resource", "key_id"):
