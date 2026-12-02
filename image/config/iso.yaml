@@ -1,0 +1,10 @@
+label: "CROW-OS-45"
+kernel_args:
+  - console=tty0
+  - console=ttyS0
+grub2:
+  timeout: 5
+  entries:
+    - name: "CROW OS"
+      linux: "${kernelpath} ${root}"
+      initrd: "${initrdpath}"
