@@ -255,11 +255,16 @@ def verify_platform_event(
     *,
     public_key_hex: str,
     expected_audience: str,
-    expected_issuer: str | None = None,
-    expected_key_id: str | None = None,
+    expected_issuer: str,
+    expected_key_id: str,
     now: int | None = None,
 ) -> dict[str, Any]:
-    """Verify shape, expiry, destination, digest and Ed25519 signature."""
+    """Verify shape, expiry, destination, digest and Ed25519 signature.
+
+    The caller must resolve the public key from a trusted registry and supply
+    its expected issuer and key ID. Omitting either binding is not permitted:
+    a valid signature from an unknown self-signed key is not authorization.
+    """
     if not isinstance(envelope, Mapping) or set(envelope) != ENVELOPE_FIELDS:
         raise PlatformEventError("event envelope fields do not match schema")
     signature = envelope.get("signature")
