@@ -1,0 +1,19 @@
+#!/usr/bin/bash
+set -euo pipefail
+
+install -d -m 0700 /etc/crow-os
+identity=/etc/crow-os/identity.env
+
+# Preserve a valid operator-provisioned key. Repair only absent or malformed files.
+if [ -s "$identity" ] && grep -Eq '^CROW_OS_SIGNING_KEY=[0-9a-f]{64}$' "$identity"; then
+  chmod 0600 "$identity"
+  exit 0
+fi
+
+umask 077
+tmp="$(mktemp /etc/crow-os/identity.env.XXXXXX)"
+trap 'rm -f "$tmp"' EXIT
+printf 'CROW_OS_SIGNING_KEY=%s\n' "$(openssl rand -hex 32)" > "$tmp"
+chmod 0600 "$tmp"
+mv -f "$tmp" "$identity"
+trap - EXIT
