@@ -73,6 +73,8 @@ class Kernel:
                 == "production")
         self._production = mode
         secret_path = self.home / SECRET_FILE
+        if secret_path.is_symlink():
+            raise KernelError("broker.secret must not be a symlink")
         if mode:
             # GAP-015: production never starts on deterministic,
             # path-derived "secret" material. Signing identity must
@@ -101,6 +103,10 @@ class Kernel:
             secret = secret_path.read_bytes()
             self.signing_backend = ("hmac-sha256 (dev, path-derived; "
                                     "not for production)")
+        if os.name == "posix":
+            # The broker secret signs the capability state and Crow ledger.
+            # Keep it private even in local development homes.
+            os.chmod(secret_path, 0o600)
         self.ledger = Ledger(self.home / "ledger.jsonl", signer=HmacSigner(secret))
         if not self.ledger.path.exists():
             # A kernel home always has its ledger: an absent file then
