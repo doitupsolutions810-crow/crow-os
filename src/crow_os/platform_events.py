@@ -41,11 +41,15 @@ class PlatformEventError(ValueError):
 
 def _canonical(value: Any) -> str:
     try:
-        return json.dumps(
+        encoded = json.dumps(
             value, sort_keys=True, separators=(",", ":"),
             ensure_ascii=False, allow_nan=False,
         )
-    except (TypeError, ValueError, RecursionError):
+        # ensure_ascii=False preserves user text; verify that the canonical
+        # representation is valid UTF-8 before any signer or digest consumes it.
+        encoded.encode("utf-8")
+        return encoded
+    except (TypeError, ValueError, RecursionError, UnicodeEncodeError):
         raise PlatformEventError("value is not canonical JSON") from None
 
 
@@ -53,6 +57,10 @@ def _text(value: Any, field: str, *, limit: int = MAX_TEXT) -> str:
     if (not isinstance(value, str) or not value.strip()
             or len(value) > limit or not TEXT_RE.match(value)):
         raise PlatformEventError(f"invalid {field}")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise PlatformEventError(f"invalid {field}") from None
     return value
 
 
