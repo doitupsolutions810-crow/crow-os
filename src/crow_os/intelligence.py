@@ -68,9 +68,9 @@ def validate_event(event: Any) -> dict[str, Any]:
     _identifier(event["producer"], "producer")
     _identifier(event["correlation_id"], "correlation_id")
     _timestamp(event["occurred_at"])
-    if event["event_type"] not in EVENT_TYPES:
+    if not isinstance(event["event_type"], str) or event["event_type"] not in EVENT_TYPES:
         raise IntelligenceEventError("unsupported event_type")
-    if event["data_classification"] not in {"public", "internal"}:
+    if not isinstance(event["data_classification"], str) or event["data_classification"] not in {"public", "internal"}:
         raise IntelligenceEventError("v1 event classification must be public or internal")
     if not isinstance(event["payload"], dict):
         raise IntelligenceEventError("payload must be an object")
