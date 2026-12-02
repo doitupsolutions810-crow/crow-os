@@ -15,6 +15,13 @@ from crow_os.platform_events import (
 )
 
 
+def _nested_list(depth):
+    value = 0
+    for _ in range(depth):
+        value = [value]
+    return value
+
+
 class PlatformEventTests(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -92,7 +99,7 @@ class PlatformEventTests(unittest.TestCase):
             {"tuple": (1, 2)},
             {"huge_integer": 2**60},
             {"not_finite": float("inf")},
-            {"too_deep": [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]},
+            {"too_deep": _nested_list(40)},
         ):
             with self.subTest(payload=repr(payload)[:80]):
                 with self.assertRaises(PlatformEventError):
