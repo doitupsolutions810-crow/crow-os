@@ -1,9 +1,9 @@
 # CROW OS bootable image preview
 
-This is the initial x86_64 UEFI bootable image factory for the Crow OS control
-kernel. It is a preview image, not yet a hardware-qualified production
-distribution. It boots a Fedora 45 bootc base and starts Crow OS as a local,
-non-root system service.
+This is the initial x86_64 UEFI **live ISO** factory for the Crow OS control
+kernel. It is a bootable preview, not an installer or a hardware-qualified
+production distribution. It boots a Fedora 45 bootc filesystem and starts
+Crow OS as a local, non-root system service.
 
 ## Build
 
@@ -29,7 +29,10 @@ operator-provisioned key exists. The key is stored in
 `/etc/crow-os/identity.env` with mode 0600. The Crow OS daemon runs as the
 unprivileged `crow` user with a private state directory at
 `/var/lib/crow-os`. Its local Home Screen listens on 127.0.0.1:8787; it is
-not exposed to the network by default.
+not exposed to the network by default. In this live-ISO milestone, writable
+state and the generated key may be lost when the machine powers off; this
+artifact does not yet provision an encrypted persistent data volume or install
+the OS to an internal disk.
 
 The image includes Podman and cryptsetup as platform prerequisites. Grok-Bot
 and Avrone Daemon remain separately versioned application services and are
@@ -44,7 +47,9 @@ osbuild `image-builder` CLI `generic-iso` target. The older
 `bootc-image-builder` project was merged into `image-builder`; do not use
 the archived repository. A GitHub Actions workflow builds the ISO, performs
 an OVMF/QEMU boot smoke test, and uploads the image only after the smoke test
-passes.
+passes. A later milestone must add an installable raw/QCOW2 or bootc-installer
+path, disk partitioning, encrypted persistent state, key-custody migration,
+and upgrade/rollback tests before this is treated as a durable workstation OS.
 
 No claim of TPM-backed key custody, LUKS data-volume provisioning, GPU
 qualification, secure-boot signing of the custom image, or physical device
