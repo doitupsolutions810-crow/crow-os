@@ -3,7 +3,6 @@ Description=Provision Crow OS signing identity on first boot
 DefaultDependencies=no
 After=local-fs.target
 Before=crow-os.service
-ConditionPathExists=!/etc/crow-os/identity.env
 
 [Service]
 Type=oneshot
