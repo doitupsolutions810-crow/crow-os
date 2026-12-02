@@ -70,6 +70,7 @@ class PlatformEventTests(unittest.TestCase):
 
     def test_rejects_tampering_and_wrong_context(self):
         cases = [
+            ("schema_version", 1.0, "schema_version"),
             ("audience", "grok-bot", "audience"),
             ("issuer", "unknown-runtime", "issuer"),
             ("decision", "MAYBE", "decision"),
