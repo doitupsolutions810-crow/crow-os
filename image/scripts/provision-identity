@@ -1,19 +1,38 @@
 #!/usr/bin/bash
 set -euo pipefail
 
-install -d -m 0700 /etc/crow-os
-identity=/etc/crow-os/identity.env
+config_dir=/etc/crow-os
+identity="$config_dir/identity.env"
 
-# Preserve a valid operator-provisioned key. Repair only absent or malformed files.
-if [ -s "$identity" ] && grep -Eq '^CROW_OS_SIGNING_KEY=[0-9a-f]{64}$' "$identity"; then
+# Refuse symlinked or non-directory config paths. This script runs as root.
+if [[ -L "$config_dir" || ( -e "$config_dir" && ! -d "$config_dir" ) ]]; then
+  echo "refusing unsafe Crow OS identity directory" >&2
+  exit 1
+fi
+install -d -m 0700 "$config_dir"
+[[ ! -L "$config_dir" ]] || {
+  echo "refusing symlinked Crow OS identity directory" >&2
+  exit 1
+}
+
+# Never follow an operator-planted symlink or special file. A malformed
+# regular file is repaired atomically below; its prior contents are not reused.
+if [[ -L "$identity" || ( -e "$identity" && ! -f "$identity" ) ]]; then
+  echo "refusing unsafe Crow OS identity file" >&2
+  exit 1
+fi
+
+if [[ -s "$identity" ]] && grep -Eq '^CROW_OS_SIGNING_KEY=[0-9a-fA-F]{64}$' "$identity"; then
+  chown root:root "$identity"
   chmod 0600 "$identity"
   exit 0
 fi
 
 umask 077
-tmp="$(mktemp /etc/crow-os/identity.env.XXXXXX)"
+tmp="$(mktemp "$config_dir/identity.env.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
 printf 'CROW_OS_SIGNING_KEY=%s\n' "$(openssl rand -hex 32)" > "$tmp"
+chown root:root "$tmp"
 chmod 0600 "$tmp"
-mv -f "$tmp" "$identity"
+mv -fT "$tmp" "$identity"
 trap - EXIT
