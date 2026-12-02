@@ -22,6 +22,11 @@ if [[ -L "$identity" || ( -e "$identity" && ! -f "$identity" ) ]]; then
   exit 1
 fi
 
+if [[ -f "$identity" && "$(stat -c %h -- "$identity")" != "1" ]]; then
+  echo "refusing hard-linked Crow OS identity file" >&2
+  exit 1
+fi
+
 if [[ -s "$identity" ]] && grep -Eq '^CROW_OS_SIGNING_KEY=[0-9a-fA-F]{64}$' "$identity"; then
   chown root:root "$identity"
   chmod 0600 "$identity"
