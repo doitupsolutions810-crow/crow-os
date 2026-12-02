@@ -83,7 +83,8 @@ class HomeServer:
             return {"started": True, "mode": "agent", "agent": agent["id"],
                     "job": self.kernel.workflow.get(job_id)}
         if mode == "auto":
-            mode = "llm" if self.model_info()["reachable"] else "demo"
+            info = self.model_info()
+            mode = "llm" if info["reachable"] and info["active_installed"] else "demo"
         job_id = self.kernel.workflow.create_job(objective)
         if mode == "llm":
             target = lambda: self.kernel.run_llm(objective, model=model, job_id=job_id, tools_enabled=tools_enabled)  # noqa: E731
