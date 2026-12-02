@@ -11,7 +11,7 @@ Requirements: Linux, rootful Podman, and network access to Fedora and the
 osbuild image-builder CLI container.
 
 ```bash
-sudo ./image/build-iso.sh
+sudo bash ./image/build-iso.sh
 ```
 
 The output directory defaults to `build/crow-os-iso/`. The build emits an ISO
