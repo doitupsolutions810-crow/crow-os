@@ -14,9 +14,13 @@ osbuild image-builder CLI container.
 sudo bash ./image/build-iso.sh
 ```
 
-The output directory defaults to `build/crow-os-iso/`. The build emits an ISO
-and a SHA-256 checksum file. To use a different Fedora bootc release image,
-set `FEDORA_BOOTC_IMAGE` to an explicit supported tag or digest.
+The output directory defaults to `build/crow-os-iso/`. The build emits an ISO,
+SHA-256 checksum, Image Builder manifest, SPDX SBOM, full build log, and
+`BUILD-METADATA.json` containing the source commit and resolved local image IDs.
+ISO hashing is streamed so large artifacts do not need to fit in memory. To use
+a different Fedora bootc release image, set `FEDORA_BOOTC_IMAGE` to an explicit
+supported tag or digest; for controlled release builds, use immutable digests
+for both `FEDORA_BOOTC_IMAGE` and `IMAGE_BUILDER_IMAGE`.
 
 ## First boot
 
