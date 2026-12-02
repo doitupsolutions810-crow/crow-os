@@ -18,7 +18,8 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__
-from .llm import DEFAULT_BASE, DEFAULT_MODEL, LLMUnavailable, OllamaClient
+from .llm import (DEFAULT_BASE, DEFAULT_MODEL, MODEL_FROM_ENV, LLMUnavailable,
+                  OllamaClient, pick_local_model, same_model)
 from .runtime import Kernel
 
 HOME_HTML = Path(__file__).with_name("home.html")
@@ -36,9 +37,12 @@ class HomeServer:
         client = OllamaClient()
         try:
             h = client.health()
+            active = (DEFAULT_MODEL if MODEL_FROM_ENV else
+                      pick_local_model(h["models"], DEFAULT_MODEL) or DEFAULT_MODEL)
+            installed = any(same_model(active, item) for item in h["models"])
             return {"reachable": True, "base": DEFAULT_BASE,
-                    "active": DEFAULT_MODEL, "installed": h["models"],
-                    "active_installed": h["model_present"]}
+                    "active": active, "installed": h["models"],
+                    "active_installed": installed}
         except LLMUnavailable as e:
             return {"reachable": False, "base": DEFAULT_BASE,
                     "active": DEFAULT_MODEL, "installed": [],
@@ -126,110 +130,117 @@ def make_handler(home: HomeServer):
             self.wfile.write(body)
 
         def do_GET(self):  # noqa: N802
-            u = urlparse(self.path)
-            if u.path == "/":
-                body = HOME_HTML.read_bytes()
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-            elif u.path == "/api/status":
-                self._json(200, home.status())
-            elif u.path == "/api/model":
-                self._json(200, home.model_info())
-            elif u.path.startswith("/api/jobs/") and u.path.endswith("/transcript"):
-                job_id = u.path.split("/")[3]
-                try:
-                    md = home.kernel.transcript(job_id)
-                except KeyError:
-                    return self._json(404, {"error": "job not found"})
-                body = md.encode()
-                self.send_response(200)
-                self.send_header("Content-Type", "text/markdown; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-            elif u.path.startswith("/api/jobs/") and u.path.endswith("/stream"):
-                self._stream(u.path.split("/")[3])
-            elif u.path == "/api/jobs":
-                self._json(200, {"jobs": home.kernel.workflow.jobs()})
-            elif u.path.startswith("/api/jobs/"):
-                detail = home.job_detail(u.path.rsplit("/", 1)[-1])
-                if detail is None:
-                    self._json(404, {"error": "no such job"})
-                else:
-                    self._json(200, detail)
-            elif u.path == "/api/connectors":
-                from .connectors import CONNECTOR_TOOLS
-                self._json(200, {"connectors": [
-                    home.kernel.connectors.status(cid) for cid in CONNECTOR_TOOLS]})
-            elif u.path == "/api/identity":
-                self._json(200, home.kernel.identity_info())
-            elif u.path == "/api/peers":
-                self._json(200, {"peers": home.kernel.peers.list()})
-            elif u.path == "/api/routines":
-                self._json(200, {"routines": home.kernel.routines.list()})
-            elif u.path.startswith("/api/agents/") and u.path.endswith("/memory"):
-                agent_id = u.path.split("/")[3]
-                try:
-                    home.kernel.agents.get(agent_id)
-                except Exception as e:  # noqa: BLE001
-                    return self._json(404, {"error": str(e)})
-                self._json(200, {"agent": agent_id,
-                                 "memory": home.kernel.agent_memory_read(agent_id)})
-            elif u.path == "/api/plugins":
-                info = home.model_info()
-                plugins = home.kernel.plugins.list(
-                    info["reachable"],
-                    connector_states=home.kernel.connectors.all_states())
-                self._json(200, {"plugins": plugins, "connected":
-                                 sum(1 for p in plugins if p["connected"])})
-            elif u.path == "/api/computer":
-                info = home.model_info()
-                self._json(200, {"computer": home.kernel.computer_info(),
-                                 "hosting": {"serving": home.port is not None,
-                                             "port": home.port},
-                                 "ollama": info})
-            elif u.path == "/api/devices":
-                info = home.model_info()
-                self._json(200, {"devices": home.kernel.devices.list(
-                    {"reachable": info["reachable"],
-                     "installed": info["installed"]}),
-                    "hosting": {"serving": home.port is not None,
-                                "port": home.port}})
-            elif u.path == "/api/agents":
-                self._json(200, {"agents": home.kernel.agents.list()})
-            elif u.path == "/api/fs":
-                from .fs import FSError
-                q = parse_qs(u.query)
-                vp = (q.get("path") or ["/"])[0]
-                try:
-                    self._json(200, {"path": vp,
-                                     "entries": home.kernel.fs.list_dir(vp)})
-                except FSError as e:
-                    self._json(400, {"error": str(e)})
-            elif u.path == "/api/fs/read":
-                from .fs import FSError
-                q = parse_qs(u.query)
-                vp = (q.get("path") or [""])[0]
-                try:
-                    self._json(200, {"path": vp,
-                                     "content": home.kernel.fs.read_file(vp)})
-                except FSError as e:
-                    self._json(400, {"error": str(e)})
-            elif u.path == "/api/ledger":
-                limit = 50
-                q = parse_qs(u.query)
-                if "limit" in q:
+            try:
+                u = urlparse(self.path)
+                if u.path == "/":
+                    body = HOME_HTML.read_bytes()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                elif u.path == "/api/status":
+                    self._json(200, home.status())
+                elif u.path == "/api/model":
+                    self._json(200, home.model_info())
+                elif u.path.startswith("/api/jobs/") and u.path.endswith("/transcript"):
+                    job_id = u.path.split("/")[3]
                     try:
-                        limit = max(1, min(500, int(q["limit"][0])))
-                    except ValueError:
-                        return self._json(400, {"error": "limit must be an integer"})
-                entries = home.kernel.ledger.read()
-                self._json(200, {"entries": entries[-limit:]})
-            else:
-                self._json(404, {"error": "not found"})
+                        md = home.kernel.transcript(job_id)
+                    except KeyError:
+                        return self._json(404, {"error": "job not found"})
+                    body = md.encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/markdown; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                elif u.path.startswith("/api/jobs/") and u.path.endswith("/stream"):
+                    self._stream(u.path.split("/")[3])
+                elif u.path == "/api/jobs":
+                    self._json(200, {"jobs": home.kernel.workflow.jobs()})
+                elif u.path.startswith("/api/jobs/"):
+                    detail = home.job_detail(u.path.rsplit("/", 1)[-1])
+                    if detail is None:
+                        self._json(404, {"error": "no such job"})
+                    else:
+                        self._json(200, detail)
+                elif u.path == "/api/connectors":
+                    from .connectors import CONNECTOR_TOOLS
+                    self._json(200, {"connectors": [
+                        home.kernel.connectors.status(cid) for cid in CONNECTOR_TOOLS]})
+                elif u.path == "/api/identity":
+                    self._json(200, home.kernel.identity_info())
+                elif u.path == "/api/peers":
+                    self._json(200, {"peers": home.kernel.peers.list()})
+                elif u.path == "/api/routines":
+                    self._json(200, {"routines": home.kernel.routines.list()})
+                elif u.path.startswith("/api/agents/") and u.path.endswith("/memory"):
+                    agent_id = u.path.split("/")[3]
+                    try:
+                        home.kernel.agents.get(agent_id)
+                    except Exception as e:  # noqa: BLE001
+                        return self._json(404, {"error": str(e)})
+                    self._json(200, {"agent": agent_id,
+                                     "memory": home.kernel.agent_memory_read(agent_id)})
+                elif u.path == "/api/plugins":
+                    info = home.model_info()
+                    plugins = home.kernel.plugins.list(
+                        info["reachable"],
+                        connector_states=home.kernel.connectors.all_states())
+                    self._json(200, {"plugins": plugins, "connected":
+                                     sum(1 for p in plugins if p["connected"])})
+                elif u.path == "/api/computer":
+                    info = home.model_info()
+                    self._json(200, {"computer": home.kernel.computer_info(),
+                                     "hosting": {"serving": home.port is not None,
+                                                 "port": home.port},
+                                     "ollama": info})
+                elif u.path == "/api/devices":
+                    info = home.model_info()
+                    self._json(200, {"devices": home.kernel.devices.list(
+                        {"reachable": info["reachable"],
+                         "installed": info["installed"]}),
+                        "hosting": {"serving": home.port is not None,
+                                    "port": home.port}})
+                elif u.path == "/api/agents":
+                    self._json(200, {"agents": home.kernel.agents.list()})
+                elif u.path == "/api/fs":
+                    from .fs import FSError
+                    q = parse_qs(u.query)
+                    vp = (q.get("path") or ["/"])[0]
+                    try:
+                        self._json(200, {"path": vp,
+                                         "entries": home.kernel.fs.list_dir(vp)})
+                    except FSError as e:
+                        self._json(400, {"error": str(e)})
+                elif u.path == "/api/fs/read":
+                    from .fs import FSError
+                    q = parse_qs(u.query)
+                    vp = (q.get("path") or [""])[0]
+                    try:
+                        self._json(200, {"path": vp,
+                                         "content": home.kernel.fs.read_file(vp)})
+                    except FSError as e:
+                        self._json(400, {"error": str(e)})
+                elif u.path == "/api/ledger":
+                    limit = 50
+                    q = parse_qs(u.query)
+                    if "limit" in q:
+                        try:
+                            limit = max(1, min(500, int(q["limit"][0])))
+                        except ValueError:
+                            return self._json(400, {"error": "limit must be an integer"})
+                    entries = home.kernel.ledger.read()
+                    self._json(200, {"entries": entries[-limit:]})
+                else:
+                    self._json(404, {"error": "not found"})
+
+            except Exception:
+                try:
+                    self._json(500, {"error": "internal server error"})
+                except Exception:
+                    pass
 
         def do_DELETE(self):  # noqa: N802
             u = urlparse(self.path)
@@ -257,255 +268,284 @@ def make_handler(home: HomeServer):
             return self._json(404, {"error": "not found"})
 
         def do_POST(self):  # noqa: N802
-            u = urlparse(self.path)
-            if u.path == "/api/agents":
-                from .agents import AgentError
-                try:
-                    length = int(self.headers.get("Content-Length") or 0)
-                    payload = json.loads(self.rfile.read(length) or b"{}")
-                    agent = home.kernel.agents.create(
-                        payload.get("name"), payload.get("instructions"),
-                        model=payload.get("model"),
-                        tools=payload.get("tools"),
-                        avatar=payload.get("avatar"),
-                        extra_tools=home.kernel.connectors.tool_names())
-                except (ValueError, json.JSONDecodeError):
-                    return self._json(400, {"error": "body must be JSON"})
-                except AgentError as e:
-                    return self._json(400, {"error": str(e)})
-                return self._json(201, {"agent": agent})
-            if u.path == "/api/routines" or u.path.startswith("/api/routines/"):
-                from .routines import RoutineError
-                from .agents import AgentError
-                try:
-                    length = int(self.headers.get("Content-Length") or 0)
-                    payload = json.loads(self.rfile.read(length) or b"{}")
-                    if u.path == "/api/routines":
-                        routine = home.kernel.create_routine(
-                            payload.get("name"), payload.get("agent"),
-                            payload.get("objective"),
-                            payload.get("interval_seconds"))
-                        return self._json(201, {"routine": routine})
-                    rid = u.path.split("/")[3]
-                    if u.path.endswith("/toggle"):
-                        routine = home.kernel.routines.set_enabled(
-                            rid, bool(payload.get("enabled", True)))
-                        return self._json(200, {"routine": routine})
+            try:
+                u = urlparse(self.path)
+                if u.path == "/api/agents":
+                    from .agents import AgentError
+                    try:
+                        length = int(self.headers.get("Content-Length") or 0)
+                        payload = json.loads(self.rfile.read(length) or b"{}")
+                        if not isinstance(payload, dict):
+                            return self._json(400, {"error": "body must be a JSON object"})
+                        agent = home.kernel.agents.create(
+                            payload.get("name"), payload.get("instructions"),
+                            model=payload.get("model"),
+                            tools=payload.get("tools"),
+                            avatar=payload.get("avatar"),
+                            extra_tools=home.kernel.connectors.tool_names())
+                    except (ValueError, json.JSONDecodeError):
+                        return self._json(400, {"error": "body must be JSON"})
+                    except AgentError as e:
+                        return self._json(400, {"error": str(e)})
+                    return self._json(201, {"agent": agent})
+                if u.path == "/api/routines" or u.path.startswith("/api/routines/"):
+                    from .routines import RoutineError
+                    from .agents import AgentError
+                    try:
+                        length = int(self.headers.get("Content-Length") or 0)
+                        payload = json.loads(self.rfile.read(length) or b"{}")
+                        if not isinstance(payload, dict):
+                            return self._json(400, {"error": "body must be a JSON object"})
+                        if u.path == "/api/routines":
+                            routine = home.kernel.create_routine(
+                                payload.get("name"), payload.get("agent"),
+                                payload.get("objective"),
+                                payload.get("interval_seconds"))
+                            return self._json(201, {"routine": routine})
+                        rid = u.path.split("/")[3]
+                        if u.path.endswith("/toggle"):
+                            routine = home.kernel.routines.set_enabled(
+                                rid, bool(payload.get("enabled", True)))
+                            return self._json(200, {"routine": routine})
+                        return self._json(404, {"error": "not found"})
+                    except (ValueError, json.JSONDecodeError):
+                        return self._json(400, {"error": "body must be JSON"})
+                    except (RoutineError, AgentError) as e:
+                        return self._json(400, {"error": str(e)})
+                if u.path == "/api/fleet":
+                    from .agents import AgentError
+                    try:
+                        length = int(self.headers.get("Content-Length") or 0)
+                        payload = json.loads(self.rfile.read(length) or b"{}")
+                        if not isinstance(payload, dict):
+                            return self._json(400, {"error": "body must be a JSON object"})
+                        objective = payload.get("objective")
+                        agents = payload.get("agents")
+                        if not isinstance(objective, str) or not objective.strip():
+                            return self._json(400, {"error": "objective must be a non-empty string"})
+                        if not isinstance(agents, list) or not agents:
+                            return self._json(400, {"error": "agents must be a non-empty list"})
+                        for aid in agents:
+                            home.kernel.agents.get(aid)
+                        parent_id = home.kernel.workflow.create_job(
+                            objective, chain=["fleet", "governance"])
+                        t = threading.Thread(
+                            target=home._guarded,
+                            args=(parent_id, lambda: home.kernel.fleet_run(
+                                objective, agents, job_id=parent_id)),
+                            daemon=True)
+                        t.start(); home._threads.append(t)
+                    except (ValueError, json.JSONDecodeError):
+                        return self._json(400, {"error": "body must be JSON"})
+                    except AgentError as e:
+                        return self._json(400, {"error": str(e)})
+                    return self._json(202, {"started": True, "job_id": parent_id})
+                if u.path.startswith("/api/connectors/"):
+                    from .connectors import ConnectorError
+                    try:
+                        length = int(self.headers.get("Content-Length") or 0)
+                        payload = json.loads(self.rfile.read(length) or b"{}")
+                        if not isinstance(payload, dict):
+                            return self._json(400, {"error": "body must be a JSON object"})
+                        status = home.kernel.connectors.configure(
+                            u.path.rsplit("/", 1)[-1], payload.get("base_url"))
+                    except (ValueError, json.JSONDecodeError):
+                        return self._json(400, {"error": "body must be JSON"})
+                    except ConnectorError as e:
+                        return self._json(400, {"error": str(e)})
+                    return self._json(200, {"connector": status})
+                if u.path == "/api/peers":
+                    from .federation import FederationError
+                    try:
+                        length = int(self.headers.get("Content-Length") or 0)
+                        payload = json.loads(self.rfile.read(length) or b"{}")
+                        if not isinstance(payload, dict):
+                            return self._json(400, {"error": "body must be a JSON object"})
+                        peer = home.kernel.peers.register(
+                            payload.get("name"), payload.get("url"),
+                            payload.get("pubkey"))
+                    except (ValueError, json.JSONDecodeError):
+                        return self._json(400, {"error": "body must be JSON"})
+                    except FederationError as e:
+                        return self._json(400, {"error": str(e)})
+                    return self._json(201, {"peer": peer})
+                if u.path == "/api/federation/dispatch":
+                    from .federation import FederationError
+                    try:
+                        length = int(self.headers.get("Content-Length") or 0)
+                        payload = json.loads(self.rfile.read(length) or b"{}")
+                        if not isinstance(payload, dict):
+                            return self._json(400, {"error": "body must be a JSON object"})
+                        reply = home.kernel.federation_dispatch(
+                            payload.get("peer"), payload.get("agent"),
+                            payload.get("objective"))
+                    except (ValueError, json.JSONDecodeError):
+                        return self._json(400, {"error": "body must be JSON"})
+                    except FederationError as e:
+                        return self._json(502, {"error": str(e)})
+                    return self._json(200, reply)
+                if u.path == "/api/federation/run":
+                    from .federation import FederationError, verify_incoming
+                    from .agents import AgentError
+                    try:
+                        length = int(self.headers.get("Content-Length") or 0)
+                        payload = json.loads(self.rfile.read(length) or b"{}")
+                        if not isinstance(payload, dict):
+                            return self._json(400, {"error": "body must be a JSON object"})
+                        peer = verify_incoming(home.kernel.peers, payload)
+                        # Round 27: agent existence is validated BEFORE the
+                        # replay check. federation_receive used to be the
+                        # first place agents.get ran — after check_replay
+                        # had already recorded the body — so a dispatch
+                        # naming an agent that did not exist (yet) was
+                        # refused 400 but its body was burned: creating
+                        # the agent and resending the same signed body
+                        # inside the window then hit 401 "replayed", even
+                        # though the job never ran and was never attested.
+                        # Same for a corrupt agent definition. Validating
+                        # here keeps a refused body out of the seen-store,
+                        # exactly as Rounds 25-26 do for malformed shapes.
+                        # federation_receive still re-checks before
+                        # attesting, so a direct caller is covered too.
+                        # Round 28: the Round-27 fix left a race — a delete
+                        # landing between this check and federation_receive
+                        # still burned the body (W1), and one landing
+                        # between the attestation and run_agent's re-fetch
+                        # left a federation.received receipt for a job
+                        # that never ran (W2). Round 28 reproduced both
+                        # with a delete-storm (15/48 bodies burned, 5
+                        # false attestations). The whole sequence now
+                        # holds the registry lock, which agents.delete
+                        # also takes, and the validated agent definition
+                        # is captured and passed through federation_receive
+                        # into run_agent — so the attestation and the run
+                        # use the agent as validated, never a re-fetch by
+                        # id. The lock is released before the run itself:
+                        # a delete arriving after validation waits, then
+                        # removes the agent, while the already-validated
+                        # dispatch still runs to completion. A delete
+                        # arriving first makes this refuse cleanly (400,
+                        # body never recorded).
+                        with home.kernel.agents.lock:
+                            agent = home.kernel.agents.get(payload["agent"])
+                            home.kernel.peers.check_replay(payload)
+                            result = home.kernel.federation_receive(
+                                peer["name"], payload["agent"],
+                                payload["objective"], agent=agent)
+                    except (ValueError, json.JSONDecodeError):
+                        return self._json(400, {"error": "body must be JSON"})
+                    except AgentError as e:
+                        return self._json(400, {"error": str(e)})
+                    except FederationError as e:
+                        return self._json(401, {"error": str(e)})
+                    return self._json(200, result)
+                if u.path == "/api/plugins":
+                    from .plugins import PluginError
+                    try:
+                        length = int(self.headers.get("Content-Length") or 0)
+                        payload = json.loads(self.rfile.read(length) or b"{}")
+                        if not isinstance(payload, dict):
+                            return self._json(400, {"error": "body must be a JSON object"})
+                        home.kernel.plugins.set_asserted(
+                            payload.get("id"), bool(payload.get("connected")))
+                    except (ValueError, json.JSONDecodeError):
+                        return self._json(400, {"error": "body must be JSON"})
+                    except PluginError as e:
+                        return self._json(400, {"error": str(e)})
+                    return self._json(200, {"ok": True})
+                if u.path == "/api/devices":
+                    from .devices import DeviceError
+                    try:
+                        length = int(self.headers.get("Content-Length") or 0)
+                        payload = json.loads(self.rfile.read(length) or b"{}")
+                        if not isinstance(payload, dict):
+                            return self._json(400, {"error": "body must be a JSON object"})
+                        device = home.kernel.devices.register(
+                            payload.get("name"), payload.get("kind", "device"),
+                            payload.get("address", ""))
+                    except (ValueError, json.JSONDecodeError):
+                        return self._json(400, {"error": "body must be JSON"})
+                    except DeviceError as e:
+                        return self._json(400, {"error": str(e)})
+                    return self._json(201, {"device": device})
+                if u.path == "/api/spawn":
+                    from .agents import AgentError
+                    try:
+                        length = int(self.headers.get("Content-Length") or 0)
+                        payload = json.loads(self.rfile.read(length) or b"{}")
+                        if not isinstance(payload, dict):
+                            return self._json(400, {"error": "body must be a JSON object"})
+                        agent_id = payload.get("agent")
+                        objective = payload.get("objective")
+                        parent = payload.get("parent")
+                        if not isinstance(objective, str) or not objective.strip():
+                            return self._json(400, {"error": "objective must be a non-empty string"})
+                        # Round 29: this handler duplicated spawn_subagent's
+                        # validate -> attest -> re-fetch pattern with a wider
+                        # window (the run happens on a thread): validate-
+                        # discard, attest agent.spawned, then run_agent
+                        # re-fetched by id — a delete in between left the
+                        # attestation standing for a job that then failed
+                        # on the re-fetch (harness 29 R8: 4 of 8 attested
+                        # HTTP spawns never ran). Hold the registry lock
+                        # across validate -> create -> attest, capture the
+                        # validated definition, and pass it to run_agent.
+                        with home.kernel.agents.lock:
+                            agent = home.kernel.agents.get(agent_id)
+                            child_id = home.kernel.workflow.create_job(
+                                objective, chain=[agent_id, "governance"])
+                            home.kernel.ledger.append("crow-os/kernel", "agent.spawned", {
+                                "parent_job_id": parent, "child_job_id": child_id,
+                                "agent": agent_id, "depth": 1})
+                        t = threading.Thread(
+                            target=home._guarded,
+                            args=(child_id, lambda: home.kernel.run_agent(
+                                objective, agent_id, job_id=child_id,
+                                agent=agent)),
+                            daemon=True)
+                        t.start(); home._threads.append(t)
+                    except (ValueError, json.JSONDecodeError):
+                        return self._json(400, {"error": "body must be JSON"})
+                    except AgentError as e:
+                        return self._json(400, {"error": str(e)})
+                    return self._json(202, {"started": True, "job_id": child_id})
+                if u.path != "/api/run":
                     return self._json(404, {"error": "not found"})
+                try:
+                    length = int(self.headers.get("Content-Length") or 0)
+                    payload = json.loads(self.rfile.read(length) or b"{}")
+                    if not isinstance(payload, dict):
+                        return self._json(400, {"error": "body must be a JSON object"})
                 except (ValueError, json.JSONDecodeError):
                     return self._json(400, {"error": "body must be JSON"})
-                except (RoutineError, AgentError) as e:
-                    return self._json(400, {"error": str(e)})
-            if u.path == "/api/fleet":
+                objective = payload.get("objective")
+                if not isinstance(objective, str) or not objective.strip():
+                    return self._json(400, {"error": "objective must be a non-empty string"})
+                if len(objective) > 10_000:
+                    return self._json(400, {"error": "objective too long (max 10000 chars)"})
+                mode = payload.get("mode", "auto")
+                if mode not in ("demo", "llm", "auto"):
+                    return self._json(400, {"error": "mode must be 'demo', 'llm' or 'auto'"})
+                model = payload.get("model")
+                if model is not None and not isinstance(model, str):
+                    return self._json(400, {"error": "model must be a string"})
+                agent_id = payload.get("agent")
+                if agent_id is not None and not isinstance(agent_id, str):
+                    return self._json(400, {"error": "agent must be a string"})
+                tools_enabled = payload.get("tools", True) is not False
                 from .agents import AgentError
                 try:
-                    length = int(self.headers.get("Content-Length") or 0)
-                    payload = json.loads(self.rfile.read(length) or b"{}")
-                    objective = payload.get("objective")
-                    agents = payload.get("agents")
-                    if not isinstance(objective, str) or not objective.strip():
-                        return self._json(400, {"error": "objective must be a non-empty string"})
-                    if not isinstance(agents, list) or not agents:
-                        return self._json(400, {"error": "agents must be a non-empty list"})
-                    for aid in agents:
-                        home.kernel.agents.get(aid)
-                    parent_id = home.kernel.workflow.create_job(
-                        objective, chain=["fleet", "governance"])
-                    t = threading.Thread(
-                        target=home._guarded,
-                        args=(parent_id, lambda: home.kernel.fleet_run(
-                            objective, agents, job_id=parent_id)),
-                        daemon=True)
-                    t.start(); home._threads.append(t)
-                except (ValueError, json.JSONDecodeError):
-                    return self._json(400, {"error": "body must be JSON"})
+                    self._json(202, home.start_run(objective, mode, model=model,
+                                                   agent_id=agent_id,
+                                                   tools_enabled=tools_enabled))
                 except AgentError as e:
                     return self._json(400, {"error": str(e)})
-                return self._json(202, {"started": True, "job_id": parent_id})
-            if u.path.startswith("/api/connectors/"):
-                from .connectors import ConnectorError
+
+            except Exception:
                 try:
-                    length = int(self.headers.get("Content-Length") or 0)
-                    payload = json.loads(self.rfile.read(length) or b"{}")
-                    status = home.kernel.connectors.configure(
-                        u.path.rsplit("/", 1)[-1], payload.get("base_url"))
-                except (ValueError, json.JSONDecodeError):
-                    return self._json(400, {"error": "body must be JSON"})
-                except ConnectorError as e:
-                    return self._json(400, {"error": str(e)})
-                return self._json(200, {"connector": status})
-            if u.path == "/api/peers":
-                from .federation import FederationError
-                try:
-                    length = int(self.headers.get("Content-Length") or 0)
-                    payload = json.loads(self.rfile.read(length) or b"{}")
-                    peer = home.kernel.peers.register(
-                        payload.get("name"), payload.get("url"),
-                        payload.get("pubkey"))
-                except (ValueError, json.JSONDecodeError):
-                    return self._json(400, {"error": "body must be JSON"})
-                except FederationError as e:
-                    return self._json(400, {"error": str(e)})
-                return self._json(201, {"peer": peer})
-            if u.path == "/api/federation/dispatch":
-                from .federation import FederationError
-                try:
-                    length = int(self.headers.get("Content-Length") or 0)
-                    payload = json.loads(self.rfile.read(length) or b"{}")
-                    reply = home.kernel.federation_dispatch(
-                        payload.get("peer"), payload.get("agent"),
-                        payload.get("objective"))
-                except (ValueError, json.JSONDecodeError):
-                    return self._json(400, {"error": "body must be JSON"})
-                except FederationError as e:
-                    return self._json(502, {"error": str(e)})
-                return self._json(200, reply)
-            if u.path == "/api/federation/run":
-                from .federation import FederationError, verify_incoming
-                from .agents import AgentError
-                try:
-                    length = int(self.headers.get("Content-Length") or 0)
-                    payload = json.loads(self.rfile.read(length) or b"{}")
-                    peer = verify_incoming(home.kernel.peers, payload)
-                    # Round 27: agent existence is validated BEFORE the
-                    # replay check. federation_receive used to be the
-                    # first place agents.get ran — after check_replay
-                    # had already recorded the body — so a dispatch
-                    # naming an agent that did not exist (yet) was
-                    # refused 400 but its body was burned: creating
-                    # the agent and resending the same signed body
-                    # inside the window then hit 401 "replayed", even
-                    # though the job never ran and was never attested.
-                    # Same for a corrupt agent definition. Validating
-                    # here keeps a refused body out of the seen-store,
-                    # exactly as Rounds 25-26 do for malformed shapes.
-                    # federation_receive still re-checks before
-                    # attesting, so a direct caller is covered too.
-                    # Round 28: the Round-27 fix left a race — a delete
-                    # landing between this check and federation_receive
-                    # still burned the body (W1), and one landing
-                    # between the attestation and run_agent's re-fetch
-                    # left a federation.received receipt for a job
-                    # that never ran (W2). Round 28 reproduced both
-                    # with a delete-storm (15/48 bodies burned, 5
-                    # false attestations). The whole sequence now
-                    # holds the registry lock, which agents.delete
-                    # also takes, and the validated agent definition
-                    # is captured and passed through federation_receive
-                    # into run_agent — so the attestation and the run
-                    # use the agent as validated, never a re-fetch by
-                    # id. The lock is released before the run itself:
-                    # a delete arriving after validation waits, then
-                    # removes the agent, while the already-validated
-                    # dispatch still runs to completion. A delete
-                    # arriving first makes this refuse cleanly (400,
-                    # body never recorded).
-                    with home.kernel.agents.lock:
-                        agent = home.kernel.agents.get(payload["agent"])
-                        home.kernel.peers.check_replay(payload)
-                        result = home.kernel.federation_receive(
-                            peer["name"], payload["agent"],
-                            payload["objective"], agent=agent)
-                except (ValueError, json.JSONDecodeError):
-                    return self._json(400, {"error": "body must be JSON"})
-                except AgentError as e:
-                    return self._json(400, {"error": str(e)})
-                except FederationError as e:
-                    return self._json(401, {"error": str(e)})
-                return self._json(200, result)
-            if u.path == "/api/plugins":
-                from .plugins import PluginError
-                try:
-                    length = int(self.headers.get("Content-Length") or 0)
-                    payload = json.loads(self.rfile.read(length) or b"{}")
-                    home.kernel.plugins.set_asserted(
-                        payload.get("id"), bool(payload.get("connected")))
-                except (ValueError, json.JSONDecodeError):
-                    return self._json(400, {"error": "body must be JSON"})
-                except PluginError as e:
-                    return self._json(400, {"error": str(e)})
-                return self._json(200, {"ok": True})
-            if u.path == "/api/devices":
-                from .devices import DeviceError
-                try:
-                    length = int(self.headers.get("Content-Length") or 0)
-                    payload = json.loads(self.rfile.read(length) or b"{}")
-                    device = home.kernel.devices.register(
-                        payload.get("name"), payload.get("kind", "device"),
-                        payload.get("address", ""))
-                except (ValueError, json.JSONDecodeError):
-                    return self._json(400, {"error": "body must be JSON"})
-                except DeviceError as e:
-                    return self._json(400, {"error": str(e)})
-                return self._json(201, {"device": device})
-            if u.path == "/api/spawn":
-                from .agents import AgentError
-                try:
-                    length = int(self.headers.get("Content-Length") or 0)
-                    payload = json.loads(self.rfile.read(length) or b"{}")
-                    agent_id = payload.get("agent")
-                    objective = payload.get("objective")
-                    parent = payload.get("parent")
-                    if not isinstance(objective, str) or not objective.strip():
-                        return self._json(400, {"error": "objective must be a non-empty string"})
-                    # Round 29: this handler duplicated spawn_subagent's
-                    # validate -> attest -> re-fetch pattern with a wider
-                    # window (the run happens on a thread): validate-
-                    # discard, attest agent.spawned, then run_agent
-                    # re-fetched by id — a delete in between left the
-                    # attestation standing for a job that then failed
-                    # on the re-fetch (harness 29 R8: 4 of 8 attested
-                    # HTTP spawns never ran). Hold the registry lock
-                    # across validate -> create -> attest, capture the
-                    # validated definition, and pass it to run_agent.
-                    with home.kernel.agents.lock:
-                        agent = home.kernel.agents.get(agent_id)
-                        child_id = home.kernel.workflow.create_job(
-                            objective, chain=[agent_id, "governance"])
-                        home.kernel.ledger.append("crow-os/kernel", "agent.spawned", {
-                            "parent_job_id": parent, "child_job_id": child_id,
-                            "agent": agent_id, "depth": 1})
-                    t = threading.Thread(
-                        target=home._guarded,
-                        args=(child_id, lambda: home.kernel.run_agent(
-                            objective, agent_id, job_id=child_id,
-                            agent=agent)),
-                        daemon=True)
-                    t.start(); home._threads.append(t)
-                except (ValueError, json.JSONDecodeError):
-                    return self._json(400, {"error": "body must be JSON"})
-                except AgentError as e:
-                    return self._json(400, {"error": str(e)})
-                return self._json(202, {"started": True, "job_id": child_id})
-            if u.path != "/api/run":
-                return self._json(404, {"error": "not found"})
-            try:
-                length = int(self.headers.get("Content-Length") or 0)
-                payload = json.loads(self.rfile.read(length) or b"{}")
-            except (ValueError, json.JSONDecodeError):
-                return self._json(400, {"error": "body must be JSON"})
-            objective = payload.get("objective")
-            if not isinstance(objective, str) or not objective.strip():
-                return self._json(400, {"error": "objective must be a non-empty string"})
-            if len(objective) > 10_000:
-                return self._json(400, {"error": "objective too long (max 10000 chars)"})
-            mode = payload.get("mode", "auto")
-            if mode not in ("demo", "llm", "auto"):
-                return self._json(400, {"error": "mode must be 'demo', 'llm' or 'auto'"})
-            model = payload.get("model")
-            if model is not None and not isinstance(model, str):
-                return self._json(400, {"error": "model must be a string"})
-            agent_id = payload.get("agent")
-            if agent_id is not None and not isinstance(agent_id, str):
-                return self._json(400, {"error": "agent must be a string"})
-            tools_enabled = payload.get("tools", True) is not False
-            from .agents import AgentError
-            try:
-                self._json(202, home.start_run(objective, mode, model=model,
-                                               agent_id=agent_id,
-                                               tools_enabled=tools_enabled))
-            except AgentError as e:
-                return self._json(400, {"error": str(e)})
+                    self._json(500, {"error": "internal server error"})
+                except Exception:
+                    pass
 
         def _stream(self, job_id: str) -> None:
             """Server-sent events: the job's ledger entries as they land,
