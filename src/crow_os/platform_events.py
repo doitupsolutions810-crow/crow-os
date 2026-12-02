@@ -23,7 +23,7 @@ MAX_ITEMS = 128
 MAX_TEXT = 512
 DECISIONS = frozenset({"ALLOW", "DENY", "HOLD"})
 COMMIT_RE = re.compile(r"^[0-9a-f]{7,64}$")
-TEXT_RE = re.compile(r"^[^\\x00-\\x1f\\x7f]+$")
+TEXT_RE = re.compile(r"^[^\x00-\x1f\x7f]+$")
 
 BODY_FIELDS = frozenset({
     "schema_version", "event_id", "trace_id", "parent_event_id",
