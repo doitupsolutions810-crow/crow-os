@@ -93,14 +93,18 @@ class PlatformEventTests(unittest.TestCase):
             self.verify(event)
 
     def test_rejects_non_string_keys_and_python_only_payload_values(self):
-        for payload in (
+        too_deep = 0
+        for _ in range(34):
+            too_deep = [too_deep]
+        payloads = [
             {1: "numeric key"},
             {"nested": {False: "boolean key"}},
             {"tuple": (1, 2)},
             {"huge_integer": 2**60},
             {"not_finite": float("inf")},
-            {"too_deep": _nested_list(40)},
-        ):
+            {"too_deep": too_deep},
+        ]
+        for payload in payloads:
             with self.subTest(payload=repr(payload)[:80]):
                 with self.assertRaises(PlatformEventError):
                     self.make_event(payload=payload)
