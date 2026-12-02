@@ -1,4 +1,7 @@
 name: Crow OS bootable image
+concurrency:
+  group: crow-image-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
 on:
   workflow_dispatch:
   pull_request:
