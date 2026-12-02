@@ -10,6 +10,7 @@ IMAGE_BUILDER_IMAGE="${IMAGE_BUILDER_IMAGE:-ghcr.io/osbuild/image-builder-cli:la
 command -v podman >/dev/null || { echo "podman is required" >&2; exit 2; }
 command -v python3 >/dev/null || { echo "python3 is required to write build metadata" >&2; exit 2; }
 mkdir -p "$OUT_DIR"
+OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 
 # Pull build inputs once and record their resolved local image IDs. This makes
 # every produced artifact auditable even when callers select mutable tags.
@@ -42,9 +43,10 @@ if [ -z "$ISO" ]; then
   exit 1
 fi
 
+ISO_REL="${ISO#"$OUT_DIR"/}"
 (
   cd "$OUT_DIR"
-  sha256sum "$(basename "$ISO")" > SHA256SUMS
+  sha256sum "$ISO_REL" > SHA256SUMS
   python3 - "$ROOT" "$FEDORA_BOOTC_IMAGE" "$BASE_IMAGE_ID" \
     "$IMAGE_REF" "$BOOTC_IMAGE_ID" "$IMAGE_BUILDER_IMAGE" \
     "$BUILDER_IMAGE_ID" "$ISO" <<'PY'
