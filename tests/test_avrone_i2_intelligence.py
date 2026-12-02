@@ -96,6 +96,14 @@ class AvroneI2EventContractTests(unittest.TestCase):
         self.assertEqual(verified["entries"], 1)
 
 
+
+    def test_claim_adjudication_event_is_supported(self):
+        event = self.event()
+        event["event_type"] = "research.claim.adjudicated"
+        entry = append_intelligence_event(self.ledger, event)
+        self.assertEqual(entry["kind"], "research.claim.adjudicated")
+        self.assertTrue(self.ledger.verify()["ok"])
+
     def test_market_price_observation_event_is_supported(self):
         event = self.event()
         event["event_type"] = "market.price.observed"
