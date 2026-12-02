@@ -1,11 +1,14 @@
 import sys
 import tempfile
+import os
+import subprocess
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from crow_os.runtime import Kernel
 from crow_os.intelligence import (
     EVENT_SCHEMA,
     IntelligenceEventError,
@@ -63,6 +66,33 @@ class AvroneI2EventContractTests(unittest.TestCase):
         event["occurred_at"] = "2026-12-02T10:00:00"
         with self.assertRaises(IntelligenceEventError):
             validate_event(event)
+
+
+    def test_repository_helper_appends_signed_event_to_kernel_ledger(self):
+        home = Path(tempfile.mkdtemp())
+        kernel = Kernel(home, production=False)
+        secret_path = home / "broker.secret"
+        if os.name == "posix":
+            self.assertEqual(secret_path.stat().st_mode & 0o777, 0o600)
+        script = Path(__file__).resolve().parents[1] / "tools" / "append_avrone_i2_event.py"
+        env = os.environ.copy()
+        env["CROW_OS_HOME"] = str(home)
+        env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
+        result = subprocess.run(
+            [sys.executable, str(script)],
+            input=json.dumps(self.event()),
+            text=True,
+            capture_output=True,
+            env=env,
+            check=True,
+            timeout=10
+        )
+        response = json.loads(result.stdout)
+        self.assertTrue(response["ok"])
+        self.assertTrue(response["signed"])
+        verified = Ledger(kernel.ledger.path, signer=HmacSigner(secret_path.read_bytes())).verify()
+        self.assertTrue(verified["ok"], verified)
+        self.assertEqual(verified["entries"], 1)
 
     def test_oversized_payload_is_rejected(self):
         event = self.event()
