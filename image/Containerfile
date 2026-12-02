@@ -38,7 +38,7 @@ RUN chmod 0755 /usr/libexec/crow-os/provision-identity \
     && command -v mksquashfs >/dev/null \
     && command -v xorrisofs >/dev/null \
     && command -v implantisomd5 >/dev/null \
-    && printf '%s\\n' \
+    && printf '%s\n' \
        'compress="xz"' \
        'add_dracutmodules+=" qemu qemu-net livenet dmsquash-live "' \
        'early_microcode="no"' \
