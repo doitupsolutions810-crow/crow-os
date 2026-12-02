@@ -113,7 +113,7 @@ def _validate_body(
         raise PlatformEventError("wrong event issuer")
     if expected_key_id is not None and body["key_id"] != expected_key_id:
         raise PlatformEventError("untrusted signing key")
-    if body["decision"] not in DECISIONS:
+    if not isinstance(body["decision"], str) or body["decision"] not in DECISIONS:
         raise PlatformEventError("invalid policy decision")
     _string_list(body["capabilities"], "capability")
     _source_commits(body["source_commits"])
@@ -128,7 +128,7 @@ def _validate_body(
         body["payload_sha256"], expected_digest
     ):
         raise PlatformEventError("payload digest mismatch")
-    if body["signature_algorithm"] != SIGNATURE_ALGORITHM:
+    if not isinstance(body["signature_algorithm"], str) or body["signature_algorithm"] != SIGNATURE_ALGORITHM:
         raise PlatformEventError("unsupported signature algorithm")
 
 
@@ -158,8 +158,18 @@ def create_platform_event(
         raise PlatformEventError("ttl_seconds must be between 1 and 300")
     if not isinstance(payload, Mapping):
         raise PlatformEventError("payload must be an object")
+    if not isinstance(capabilities, (list, tuple)) or not isinstance(evidence, (list, tuple)):
+        raise PlatformEventError("capabilities and evidence must be lists")
+    if source_commits is not None and not isinstance(source_commits, Mapping):
+        raise PlatformEventError("source_commits must be an object")
     payload_dict = dict(payload)
-    digest = hashlib.sha256(_canonical(payload_dict).encode("utf-8")).hexdigest()
+    try:
+        payload_bytes = _canonical(payload_dict).encode("utf-8")
+    except UnicodeEncodeError:
+        raise PlatformEventError("payload is not valid UTF-8") from None
+    if len(payload_bytes) > MAX_PAYLOAD_BYTES:
+        raise PlatformEventError("payload exceeds size limit")
+    digest = hashlib.sha256(payload_bytes).hexdigest()
     body = {
         "schema_version": SCHEMA_VERSION,
         "event_id": str(uuid.uuid4()),
@@ -222,10 +232,15 @@ def capabilities_are_attenuated(
     child_capabilities: Sequence[str],
     parent_capabilities: Sequence[str],
 ) -> bool:
-    """True only when every child grant is an exact member of the parent grant set."""
+    """True only when valid, unique child grants are a subset of parent grants."""
     if not isinstance(child_capabilities, (list, tuple)) or not isinstance(parent_capabilities, (list, tuple)):
         return False
-    if any(not isinstance(x, str) or not x for x in (*child_capabilities, *parent_capabilities)):
+    all_values = (*child_capabilities, *parent_capabilities)
+    if any(not isinstance(x, str) or not x.strip() for x in all_values):
+        return False
+    if len(set(child_capabilities)) != len(child_capabilities):
+        return False
+    if len(set(parent_capabilities)) != len(parent_capabilities):
         return False
     return set(child_capabilities).issubset(set(parent_capabilities))
 
