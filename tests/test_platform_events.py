@@ -54,6 +54,8 @@ class PlatformEventTests(unittest.TestCase):
         options = {
             "public_key_hex": self.identity.pubkey_hex,
             "expected_audience": "avrone-daemon",
+            "expected_issuer": "runtime-a",
+            "expected_key_id": self.identity.fingerprint,
             "now": 1_800_000_030,
         }
         options.update(kwargs)
@@ -85,7 +87,20 @@ class PlatformEventTests(unittest.TestCase):
                 forged = copy.deepcopy(event)
                 forged[field] = value
                 with self.assertRaisesRegex(PlatformEventError, expected):
-                    self.verify(forged, expected_issuer="runtime-a")
+                    self.verify(forged)
+
+
+    def test_verifier_requires_trusted_issuer_and_key_id(self):
+        event = self.make_event()
+        with self.assertRaises(TypeError):
+            verify_platform_event(
+                event, public_key_hex=self.identity.pubkey_hex,
+                expected_audience="avrone-daemon",
+            )
+        with self.assertRaisesRegex(PlatformEventError, "untrusted signing key"):
+            self.verify(event, expected_key_id="untrusted-key")
+        with self.assertRaisesRegex(PlatformEventError, "wrong event issuer"):
+            self.verify(event, expected_issuer="untrusted-issuer")
 
     def test_rejects_payload_mutation_before_signature_check(self):
         event = self.make_event()
