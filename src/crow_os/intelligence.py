@@ -22,6 +22,7 @@ EVENT_TYPES = {
     "sandbox.run.completed",
     "sandbox.run.failed",
     "policy.decision",
+    "market.price.observed",
 }
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 
