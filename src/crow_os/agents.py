@@ -136,9 +136,13 @@ class AgentRegistry:
         agent_id = self._validate_id(agent_id)
         with self.lock:
             try:
-                value = json.loads(self.fs.read_file(f"{AGENTS_DIR}/{agent_id}.json"))
-            except (FSError, OSError, json.JSONDecodeError):
-                raise AgentError(f"unknown or corrupt agent: {agent_id}") from None
+                raw = self.fs.read_file(f"{AGENTS_DIR}/{agent_id}.json")
+            except (FSError, OSError):
+                raise AgentError(f"unknown agent: {agent_id}") from None
+            try:
+                value = json.loads(raw)
+            except json.JSONDecodeError:
+                raise AgentError(f"corrupt agent definition: {agent_id}") from None
             if not isinstance(value, dict):
                 raise AgentError(f"corrupt agent definition: {agent_id}")
             return value
