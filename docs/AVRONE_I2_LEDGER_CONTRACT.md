@@ -26,5 +26,5 @@ publication, sandbox run lifecycle, and policy decisions.
 ## Run
 
 ```bash
-PYTHONPATH=src python3 -m unittest tests.test_avrone_i2_intelligence -v
+PYTHONPATH=src python3 -m unittest discover -s tests -p 'test_avrone_i2_intelligence.py' -v
 ```
