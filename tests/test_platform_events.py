@@ -11,6 +11,7 @@ from crow_os.platform_events import (
     capabilities_are_attenuated,
     create_platform_event,
     replay_key,
+    _canonical,
     verify_platform_event,
 )
 
@@ -118,6 +119,8 @@ class PlatformEventTests(unittest.TestCase):
             {"tuple": (1, 2)},
             {"huge_integer": 2**60},
             {"not_finite": float("inf")},
+            {"decimal": 0.25},
+            {"unicode_key": {"café": "not canonical"}},
             {"too_deep": too_deep},
         ]
         for payload in payloads:
@@ -130,6 +133,16 @@ class PlatformEventTests(unittest.TestCase):
             self.make_event(actor="agent-\ud800")
         with self.assertRaisesRegex(PlatformEventError, "valid UTF-8"):
             self.make_event(payload={"invalid": "\ud800"})
+
+
+    def test_canonical_json_matches_federation_and_cross_language_contract(self):
+        self.assertEqual(
+            _canonical({"z": "Café 🚀", "a": 2}),
+            '{"a":2,"z":"Caf\\u00e9 \\ud83d\\ude80"}',
+        )
+        event = self.make_event(payload={"message": "Café 🚀", "count": 4})
+        verified = self.verify(event)
+        self.assertEqual(verified["payload"]["message"], "Café 🚀")
 
     def test_rejects_signature_mutation(self):
         event = self.make_event()
