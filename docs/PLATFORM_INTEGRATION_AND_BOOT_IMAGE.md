@@ -51,18 +51,19 @@ Crow OS is currently a Python application-level agent operating-system kernel an
 
 ### Initial target
 
-Build a hardware-qualified x86_64 UEFI install image on a supported Fedora Server base first. Keep the first image minimal and reproducible. A later immutable/atomic variant can follow after service lifecycle, storage migration and rollback behavior are proven.
+Build a minimal x86_64 UEFI live ISO preview from the Fedora 45 bootc base first, then separately add an installable raw/QCOW2 or bootc-installer target. The Image Builder `generic-iso` type boots a live SquashFS filesystem; it is not itself a disk installer. Until an installed-disk target provisions an encrypted persistent data volume and migrates signing-key custody, state written under the live root may be lost at poweroff. Do not qualify the live ISO as a durable workstation install.
 
 Boot sequence:
 
 1. UEFI Secure Boot verifies the signed boot chain.
-2. Linux boots and systemd establishes the minimal host services.
-3. An encrypted persistent data volume is unlocked or provisioned.
-4. A local supervisor checks disk, memory, network, clock, model runtime and signing/verifier availability.
-5. Crow OS starts as the local admission/control service.
-6. Avrone Daemon starts as the execution service.
-7. Grok-Bot, Ollama and optional GPU/browser services start only when configured and health-checked.
-8. The cockpit becomes ready only after service health and ledger verification pass.
+2. Linux boots the live root filesystem and systemd establishes minimal services.
+3. The preview starts Crow OS from the live environment; writable state is not yet guaranteed to survive poweroff.
+4. The future installed-disk path must unlock/provision the encrypted persistent data volume and verify it before application services start.
+5. A local supervisor checks disk, memory, network, clock, model runtime and signing/verifier availability.
+6. Crow OS starts as the local admission/control service.
+7. Avrone Daemon starts as the execution service.
+8. Grok-Bot, Ollama and optional GPU/browser services start only when configured and health-checked.
+9. The cockpit becomes ready only after service health and ledger verification pass.
 
 ### Image contents and separation
 
