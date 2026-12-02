@@ -29,8 +29,9 @@ class BootImageContractTests(unittest.TestCase):
             self.assertIn(efi_binary, container)
         self.assertIn("--no-hostonly", container)
         self.assertIn("dmsquash-live", container)
-        self.assertIn("printf '%s\\\\n' \\", container)
-        self.assertNotIn("printf '%s\\\\\\\\n'", container)
+        slash = chr(92)
+        self.assertIn("printf '%s" + slash + "n' " + slash, container)
+        self.assertNotIn("printf '%s" + slash + slash + "n'", container)
 
     def test_crow_service_is_non_root_and_loopback_only(self):
         service = self.read("image/systemd/crow-os.service")
