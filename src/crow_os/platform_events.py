@@ -61,9 +61,9 @@ def _validate_json_value(value: Any, *, depth: int = 0) -> None:
             raise PlatformEventError("JSON integer exceeds the interoperable safe range")
         return
     if isinstance(value, float):
-        if not (value == value and abs(value) != float("inf")):
-            raise PlatformEventError("JSON number must be finite")
-        return
+        raise PlatformEventError(
+            "platform event numbers must be safe integers; encode decimal measurements as strings"
+        )
     if isinstance(value, list):
         for item in value:
             _validate_json_value(item, depth=depth + 1)
@@ -72,10 +72,9 @@ def _validate_json_value(value: Any, *, depth: int = 0) -> None:
         for key, item in value.items():
             if not isinstance(key, str):
                 raise PlatformEventError("JSON object keys must be strings")
-            try:
-                key.encode("utf-8")
-            except UnicodeEncodeError:
-                raise PlatformEventError("JSON object key is not valid UTF-8") from None
+            if (not key or len(key) > 128
+                    or any(ord(ch) < 0x20 or ord(ch) > 0x7e for ch in key)):
+                raise PlatformEventError("JSON object keys must be printable ASCII")
             _validate_json_value(item, depth=depth + 1)
         return
     raise PlatformEventError("value is not a JSON type")
@@ -86,11 +85,11 @@ def _canonical(value: Any) -> str:
     try:
         encoded = json.dumps(
             value, sort_keys=True, separators=(",", ":"),
-            ensure_ascii=False, allow_nan=False,
+            ensure_ascii=True, allow_nan=False,
         )
-        # ensure_ascii=False preserves user text; verify that the canonical
-        # representation is valid UTF-8 before any signer or digest consumes it.
-        encoded.encode("utf-8")
+        # This exact representation matches the existing federation signer:
+        # sorted ASCII keys, compact JSON, and lowercase \uXXXX escaping.
+        encoded.encode("ascii")
         return encoded
     except (TypeError, ValueError, RecursionError, UnicodeEncodeError):
         raise PlatformEventError("value is not canonical JSON") from None
