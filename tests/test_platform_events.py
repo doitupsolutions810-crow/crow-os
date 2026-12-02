@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -61,6 +62,26 @@ class PlatformEventTests(unittest.TestCase):
         }
         options.update(kwargs)
         return verify_platform_event(event, **options)
+
+
+    def test_published_schema_matches_runtime_contract(self):
+        schema_path = Path(__file__).resolve().parents[1] / "schemas" / "platform-event.v1.schema.json"
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        self.assertEqual(schema["$schema"], "https://json-schema.org/draft/2020-12/schema")
+        self.assertIs(schema["additionalProperties"], False)
+        self.assertEqual(
+            set(schema["required"]),
+            {
+                "schema_version", "event_id", "trace_id", "parent_event_id",
+                "idempotency_key", "issuer", "actor", "audience", "issued_at",
+                "expires_at", "action", "resource", "capabilities", "decision",
+                "payload", "payload_sha256", "source_commits", "evidence",
+                "signature_algorithm", "key_id", "signature",
+            },
+        )
+        self.assertEqual(schema["properties"]["signature_algorithm"]["const"], "Ed25519")
+        self.assertEqual(schema["x-runtime-constraints"]["max_ttl_seconds"], 300)
+        self.assertTrue(schema["x-runtime-constraints"]["signature_verification_requires_expected_issuer_and_key_id"])
 
     def test_round_trip_is_signed_and_bound_to_audience(self):
         event = self.make_event()
