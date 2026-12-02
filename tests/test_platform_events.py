@@ -102,7 +102,7 @@ class PlatformEventTests(unittest.TestCase):
         with self.assertRaisesRegex(PlatformEventError, "invalid actor"):
             self.make_event(actor="agent-\ud800")
         with self.assertRaisesRegex(PlatformEventError, "canonical JSON"):
-            self.make_event(payload={"invalid": "\\ud800"})
+            self.make_event(payload={"invalid": "\ud800"})
 
     def test_rejects_signature_mutation(self):
         event = self.make_event()
