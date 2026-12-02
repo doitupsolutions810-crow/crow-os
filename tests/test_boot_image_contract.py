@@ -29,6 +29,8 @@ class BootImageContractTests(unittest.TestCase):
             self.assertIn(efi_binary, container)
         self.assertIn("--no-hostonly", container)
         self.assertIn("dmsquash-live", container)
+        self.assertIn("printf '%s\\\\n' \\", container)
+        self.assertNotIn("printf '%s\\\\\\\\n'", container)
 
     def test_crow_service_is_non_root_and_loopback_only(self):
         service = self.read("image/systemd/crow-os.service")
@@ -49,6 +51,8 @@ class BootImageContractTests(unittest.TestCase):
         for required in (
             "refusing unsafe Crow OS identity directory",
             "refusing unsafe Crow OS identity file",
+            "refusing hard-linked Crow OS identity file",
+            "stat -c %h",
             "openssl rand -hex 32",
             "chown root:root",
             "chmod 0600",
