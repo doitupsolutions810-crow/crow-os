@@ -78,7 +78,7 @@ metadata = {
     "iso_sha256": hashlib.sha256(iso.read_bytes()).hexdigest(),
 }
 Path("BUILD-METADATA.json").write_text(
-    json.dumps(metadata, indent=2, sort_keys=True) + "\\n",
+    json.dumps(metadata, indent=2, sort_keys=True) + "\n",
     encoding="utf-8",
 )
 PY
