@@ -17,6 +17,7 @@ EVENT_TYPES = {
     "research.source.captured",
     "research.claim.proposed",
     "research.claim.verified",
+    "research.claim.adjudicated",
     "research.report.published",
     "sandbox.run.started",
     "sandbox.run.completed",
