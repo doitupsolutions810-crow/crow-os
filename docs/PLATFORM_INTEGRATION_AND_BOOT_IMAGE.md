@@ -41,7 +41,9 @@ All cross-repository messages should be versioned, bounded and idempotent. The s
 - Payload digest, source commit(s), test/evidence references and provenance chain.
 - Signature algorithm, key identifier and signature.
 
-Receivers must validate issuer, audience, expiry, schema, size, signature, revocation and capability scope before acting. Duplicate event IDs must not repeat side effects. A child agent's grants must be a strict subset of its parent's. No service may infer ALLOW from a missing field.
+The signed body is canonical JSON: lexicographically sorted printable-ASCII object keys, compact separators, UTF-8-compatible strings escaped as lowercase \\uXXXX sequences, and safe integers only. Decimal measurements are transported as canonical decimal strings with an explicit unit/scale. This matches the existing Crow federation Ed25519 signer and is portable to Node and Python verifiers.
+
+Receivers must validate issuer, audience, expiry, schema, size, signature, revocation and capability scope before acting. Public keys must be looked up from an operator-controlled trust registry; bind both the expected issuer and key ID during signature verification. A mathematically valid signature from an unknown key is not authorization. Duplicate event IDs must not repeat side effects. A child agent's grants must be a strict subset of its parent's. No service may infer ALLOW from a missing field.
 
 Use authenticated service-to-service APIs (mTLS where deployed) and explicit adapters. Do not share SQLite files across machines or let multiple services write another service's tables. Prefer an outbox/inbox pattern with replay protection for asynchronous delivery.
 
