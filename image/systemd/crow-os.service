@@ -1,0 +1,37 @@
+[Unit]
+Description=Crow OS local control plane
+Wants=network.target
+After=network.target crow-os-identity.service
+Requires=crow-os-identity.service
+
+[Service]
+Type=simple
+User=crow
+Group=crow
+EnvironmentFile=/etc/crow-os/identity.env
+Environment=CROW_OS_MODE=production
+Environment=CROW_OS_ALLOW_PRIVATE_TOOLS=0
+Environment=PYTHONUNBUFFERED=1
+WorkingDirectory=/var/lib/crow-os
+StateDirectory=crow-os
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/opt/crow-venv/bin/crow --home /var/lib/crow-os serve --port 8787
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/var/lib/crow-os
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

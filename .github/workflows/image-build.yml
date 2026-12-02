@@ -1,0 +1,79 @@
+name: Crow OS bootable image
+concurrency:
+  group: crow-image-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "image/**"
+      - "pyproject.toml"
+      - "src/crow_os/**"
+      - ".github/workflows/image-build.yml"
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build-and-boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate image scripts
+        run: |
+          bash -n image/build-iso.sh
+          bash -n image/scripts/provision-identity
+
+      - name: Install image build and emulator tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends podman qemu-system-x86 ovmf
+
+      - name: Build Fedora bootc ISO, manifest, SBOM, logs and provenance
+        run: sudo bash ./image/build-iso.sh
+
+      - name: Verify checksums and build metadata
+        run: |
+          cd build/crow-os-iso
+          sha256sum --check SHA256SUMS
+          python3 -m json.tool BUILD-METADATA.json >/dev/null
+
+      - name: UEFI boot smoke test in QEMU
+        shell: bash
+        run: |
+          set -euo pipefail
+          ISO="$(find build/crow-os-iso -maxdepth 2 -type f -name '*.iso' -print -quit)"
+          CODE="$(find /usr/share/OVMF -type f -name 'OVMF_CODE*.fd' | sort | head -n 1)"
+          VARS="$(find /usr/share/OVMF -type f -name 'OVMF_VARS*.fd' | sort | head -n 1)"
+          test -n "$ISO" && test -n "$CODE" && test -n "$VARS"
+          cp "$VARS" /tmp/OVMF_VARS.fd
+          set +e
+          timeout 120s qemu-system-x86_64 \
+            -machine q35 -m 4096 -smp 2 \
+            -drive "if=pflash,format=raw,readonly=on,file=$CODE" \
+            -drive "if=pflash,format=raw,file=/tmp/OVMF_VARS.fd" \
+            -cdrom "$ISO" -boot order=d \
+            -serial file:boot.log -display none -monitor none -no-reboot
+          qemu_status=$?
+          set -e
+          if [ "$qemu_status" -ne 124 ] && [ "$qemu_status" -ne 0 ]; then
+            echo "QEMU exited unexpectedly: $qemu_status"
+            cat boot.log || true
+            exit "$qemu_status"
+          fi
+          grep -q "Crow OS Home Screen:" boot.log || {
+            echo "Crow OS readiness marker not found in QEMU serial output"
+            tail -n 120 boot.log || true
+            exit 1
+          }
+
+      - name: Upload bootable ISO and checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: crow-os-fedora45-uefi-iso
+          path: |
+            build/crow-os-iso/**
+          if-no-files-found: error
+          retention-days: 14
