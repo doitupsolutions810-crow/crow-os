@@ -14,6 +14,8 @@ from crow_os.platform_events import (
 
 
 def _identities(tmp_path):
+    (tmp_path / "sender").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "receiver").mkdir(parents=True, exist_ok=True)
     sender = Identity(tmp_path / "sender", "runtime-a")
     Identity(tmp_path / "receiver", "runtime-b")
     return sender
