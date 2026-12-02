@@ -18,13 +18,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Validate image scripts
+        run: |
+          bash -n image/build-iso.sh
+          bash -n image/scripts/provision-identity
+
       - name: Install image build and emulator tools
         run: |
           sudo apt-get update
           sudo apt-get install -y podman qemu-system-x86 ovmf
 
-      - name: Build Fedora bootc ISO and checksum
+      - name: Build Fedora bootc ISO, manifest, SBOM, logs and provenance
         run: sudo bash ./image/build-iso.sh
+
+      - name: Verify checksums and build metadata
+        run: |
+          cd build/crow-os-iso
+          sha256sum --check SHA256SUMS
+          python3 -m json.tool BUILD-METADATA.json >/dev/null
 
       - name: UEFI boot smoke test in QEMU
         shell: bash
