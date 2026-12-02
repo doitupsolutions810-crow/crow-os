@@ -95,6 +95,14 @@ class AvroneI2EventContractTests(unittest.TestCase):
         self.assertTrue(verified["ok"], verified)
         self.assertEqual(verified["entries"], 1)
 
+
+    def test_market_price_observation_event_is_supported(self):
+        event = self.event()
+        event["event_type"] = "market.price.observed"
+        entry = append_intelligence_event(self.ledger, event)
+        self.assertEqual(entry["kind"], "market.price.observed")
+        self.assertTrue(self.ledger.verify()["ok"])
+
     def test_oversized_payload_is_rejected(self):
         event = self.event()
         event["payload"] = {"blob": "x" * (256 * 1024 + 1)}
