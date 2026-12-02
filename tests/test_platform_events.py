@@ -85,6 +85,19 @@ class PlatformEventTests(unittest.TestCase):
         with self.assertRaisesRegex(PlatformEventError, "digest"):
             self.verify(event)
 
+    def test_rejects_non_string_keys_and_python_only_payload_values(self):
+        for payload in (
+            {1: "numeric key"},
+            {"nested": {False: "boolean key"}},
+            {"tuple": (1, 2)},
+            {"huge_integer": 2**60},
+            {"not_finite": float("inf")},
+            {"too_deep": [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]},
+        ):
+            with self.subTest(payload=repr(payload)[:80]):
+                with self.assertRaises(PlatformEventError):
+                    self.make_event(payload=payload)
+
     def test_rejects_invalid_unicode_in_text_fields_and_payload(self):
         with self.assertRaisesRegex(PlatformEventError, "invalid actor"):
             self.make_event(actor="agent-\ud800")
