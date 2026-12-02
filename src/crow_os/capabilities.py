@@ -17,8 +17,8 @@ Security gate round (2026-11-21), closing the crow-os review findings:
   escapes the authorization boundary as KeyError/IndexError/TypeError,
   and a parent can never spawn children past its own expiry.
 - GAP-014: the rate-limit check-and-increment in authorize() is atomic.
-  The broker lock (threads) plus a POSIX advisory flock on the shared
-  state file (processes) are held across reload -> check -> increment
+  The broker lock (threads) plus a POSIX advisory flock on a private
+  sidecar lock file (processes) are held across reload -> check -> increment
   -> persist, so concurrent authorizations can never exceed a lineage
   rate limit.
 - GAP-015 lives in runtime.py: production mode refuses path-derived
@@ -28,6 +28,8 @@ from __future__ import annotations
 
 import copy
 import json
+import os
+import stat
 import threading
 import time
 import uuid
@@ -63,22 +65,39 @@ def _valid_rights(rights: Any) -> bool:
 
 @contextmanager
 def _cross_process_lock(path: Path | None):
-    """Serialize brokers that share one state file across processes.
+    """Serialize brokers sharing a state path without creating it.
 
-    Threads are serialized by the broker's own lock; this advisory flock
-    covers concurrent processes. Best effort: on platforms without fcntl
-    it degrades to thread-only atomicity instead of breaking the caller.
+    The lock lives in a separate private sidecar. Opening the state file in
+    append mode used to create an empty JSON file before authorize() checked
+    whether signed state existed; a fresh broker then tried to parse that
+    empty file and failed. The sidecar keeps lock acquisition independent of
+    state-file creation and atomic replacement.
     """
     if path is None or _fcntl is None:
         yield
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a+") as fh:
-        _fcntl.flock(fh.fileno(), _fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            _fcntl.flock(fh.fileno(), _fcntl.LOCK_UN)
+    lock_path = path.with_name(path.name + ".lock")
+    flags = os.O_CREAT | os.O_RDWR
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    fd = os.open(lock_path, flags, 0o600)
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or
+                info.st_uid != os.geteuid() or
+                stat.S_IMODE(info.st_mode) & 0o077):
+            raise CapabilityError("broker lock file is not a private owned regular file")
+        with os.fdopen(fd, "r+") as fh:
+            fd = -1
+            _fcntl.flock(fh.fileno(), _fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                _fcntl.flock(fh.fileno(), _fcntl.LOCK_UN)
+    finally:
+        if fd >= 0:
+            os.close(fd)
 
 
 class Broker:
