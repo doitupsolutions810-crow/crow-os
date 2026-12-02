@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://crow-os.local/schemas/platform-event.v1.schema.json",
+  "title": "Crow Platform Event v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "event_id", "trace_id", "parent_event_id",
+    "idempotency_key", "issuer", "actor", "audience", "issued_at",
+    "expires_at", "action", "resource", "capabilities", "decision",
+    "payload", "payload_sha256", "source_commits", "evidence",
+    "signature_algorithm", "key_id", "signature"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "event_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "trace_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "parent_event_id": { "type": ["string", "null"], "maxLength": 128 },
+    "idempotency_key": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "issuer": { "type": "string", "minLength": 1, "maxLength": 512 },
+    "actor": { "type": "string", "minLength": 1, "maxLength": 512 },
+    "audience": { "type": "string", "minLength": 1, "maxLength": 512 },
+    "issued_at": { "type": "integer", "minimum": 0 },
+    "expires_at": { "type": "integer", "minimum": 1 },
+    "action": { "type": "string", "minLength": 1, "maxLength": 512 },
+    "resource": { "type": "string", "minLength": 1, "maxLength": 512 },
+    "capabilities": {
+      "type": "array",
+      "maxItems": 128,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 512 }
+    },
+    "decision": { "enum": ["ALLOW", "DENY", "HOLD"] },
+    "payload": {
+      "type": "object",
+      "maxProperties": 128,
+      "propertyNames": { "pattern": "^[\\x20-\\x7e]{1,128}$" },
+      "additionalProperties": { "$ref": "#/$defs/jsonValue" }
+    },
+    "payload_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "source_commits": {
+      "type": "object",
+      "maxProperties": 128,
+      "propertyNames": { "pattern": "^[\\x20-\\x7e]{1,128}$" },
+      "additionalProperties": { "type": "string", "pattern": "^[0-9a-f]{7,64}$" }
+    },
+    "evidence": {
+      "type": "array",
+      "maxItems": 128,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 512 }
+    },
+    "signature_algorithm": { "const": "Ed25519" },
+    "key_id": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+    "signature": { "type": "string", "pattern": "^[0-9a-fA-F]{128}$" }
+  },
+  "$defs": {
+    "jsonValue": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "boolean" },
+        { "type": "string" },
+        { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+        {
+          "type": "array",
+          "maxItems": 128,
+          "items": { "$ref": "#/$defs/jsonValue" }
+        },
+        {
+          "type": "object",
+          "maxProperties": 128,
+          "propertyNames": { "pattern": "^[\\x20-\\x7e]{1,128}$" },
+          "additionalProperties": { "$ref": "#/$defs/jsonValue" }
+        }
+      ]
+    }
+  },
+  "x-runtime-constraints": {
+    "max_ttl_seconds": 300,
+    "max_future_clock_skew_seconds": 30,
+    "max_payload_bytes": 262144,
+    "key_id_must_match_trusted_registry": true,
+    "signature_verification_requires_expected_issuer_and_key_id": true,
+    "replay_protection_requires_durable_receiver_inbox": true
+  }
+}
