@@ -5,7 +5,7 @@ FROM ${FEDORA_BOOTC_IMAGE}
 # AI models are deliberately not bundled; they are pulled into persistent
 # storage after boot, so the rescue/live image remains reasonably sized.
 RUN dnf -y install \
-      python3 python-unversioned-command python3-pip python3-setuptools python3-cryptography \
+      python3 python3-pip python3-setuptools python3-cryptography \
       podman cryptsetup openssl curl jq git \
       grub2-efi-x64 grub2-efi-x64-cdboot grub2-common grub2-tools grub2-pc-modules \
       shim-x64 dracut-live isomd5sum xorriso squashfs-tools \
