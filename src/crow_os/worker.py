@@ -114,13 +114,18 @@ class LLMWorker:
                     "artifact_chars": len(artifact),
                     "reference_present": f"plan:{job_id}" in artifact,
                 })
-            state = self.workflow.report(job_id, "coder", bool(artifact.strip()),
-                                         f"artifact chars={len(artifact)}")
+            reference_present = f"plan:{job_id}" in artifact
+            coder_passed = bool(artifact.strip()) and reference_present
+            coder_note = (f"artifact chars={len(artifact)}" if reference_present
+                          else "missing plan reference line")
+            state = self.workflow.report(job_id, "coder", coder_passed, coder_note)
             if outputs is not None:
                 outputs.setdefault(job_id, {"plan": "", "artifact": "", "live": ""})
                 outputs[job_id]["plan"] = plan
                 outputs[job_id]["artifact"] = artifact
             if state["status"] == "failed":
+                if not reference_present:
+                    state["error"] = "missing plan reference line"
                 return state
 
             # tester (deterministic: criteria actually checked)
