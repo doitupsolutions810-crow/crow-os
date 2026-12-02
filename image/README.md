@@ -25,7 +25,8 @@ for both `FEDORA_BOOTC_IMAGE` and `IMAGE_BUILDER_IMAGE`.
 ## First boot
 
 A first-boot systemd unit generates a 256-bit Crow OS signing key if no valid
-operator-provisioned key exists. The key is stored in
+operator-provisioned key exists. The provisioner refuses symlinks, special files,
+and hard-linked identity files. The key is stored in
 `/etc/crow-os/identity.env` with mode 0600. The Crow OS daemon runs as the
 unprivileged `crow` user with a private state directory at
 `/var/lib/crow-os`. Its local Home Screen listens on 127.0.0.1:8787; it is
