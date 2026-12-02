@@ -39,7 +39,50 @@ class PlatformEventError(ValueError):
     """A signed platform event is malformed, expired, misrouted or untrusted."""
 
 
+def _validate_json_value(value: Any, *, depth: int = 0) -> None:
+    """Reject Python-only values and ambiguous object keys before JSON signing.
+
+    Python's encoder otherwise accepts tuples and non-string dict keys, and
+    coerces integer keys to strings. A receiver in another language can parse
+    those bytes differently. Keep the envelope payload inside strict JSON.
+    """
+    if depth > 32:
+        raise PlatformEventError("JSON nesting exceeds the depth limit")
+    if value is None or isinstance(value, bool):
+        return
+    if isinstance(value, str):
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            raise PlatformEventError("JSON string is not valid UTF-8") from None
+        return
+    if isinstance(value, int):
+        if abs(value) > (2**53 - 1):
+            raise PlatformEventError("JSON integer exceeds the interoperable safe range")
+        return
+    if isinstance(value, float):
+        if not (value == value and abs(value) != float("inf")):
+            raise PlatformEventError("JSON number must be finite")
+        return
+    if isinstance(value, list):
+        for item in value:
+            _validate_json_value(item, depth=depth + 1)
+        return
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise PlatformEventError("JSON object keys must be strings")
+            try:
+                key.encode("utf-8")
+            except UnicodeEncodeError:
+                raise PlatformEventError("JSON object key is not valid UTF-8") from None
+            _validate_json_value(item, depth=depth + 1)
+        return
+    raise PlatformEventError("value is not a JSON type")
+
+
 def _canonical(value: Any) -> str:
+    _validate_json_value(value)
     try:
         encoded = json.dumps(
             value, sort_keys=True, separators=(",", ":"),
