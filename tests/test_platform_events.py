@@ -87,7 +87,7 @@ class PlatformEventTests(unittest.TestCase):
 
     def test_rejects_invalid_unicode_in_text_fields_and_payload(self):
         with self.assertRaisesRegex(PlatformEventError, "invalid actor"):
-            self.make_event(actor="agent-\\ud800")
+            self.make_event(actor="agent-\ud800")
         with self.assertRaisesRegex(PlatformEventError, "canonical JSON"):
             self.make_event(payload={"invalid": "\\ud800"})
 
