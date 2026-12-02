@@ -144,7 +144,9 @@ class PlatformEventTests(unittest.TestCase):
                 with self.assertRaises(PlatformEventError):
                     verify_platform_event(
                         event, public_key_hex=self.identity.pubkey_hex,
-                        expected_audience="avrone-daemon", now=now,
+                        expected_audience="avrone-daemon",
+                        expected_issuer="runtime-a",
+                        expected_key_id=self.identity.fingerprint, now=now,
                     )
         with self.assertRaisesRegex(PlatformEventError, "ttl_seconds"):
             create_platform_event(
