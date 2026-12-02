@@ -57,6 +57,10 @@ from pathlib import Path
 
 root, fedora_ref, base_id, bootc_ref, bootc_id, builder_ref, builder_id, iso_arg = sys.argv[1:]
 iso = Path(iso_arg)
+digest = hashlib.sha256()
+with iso.open("rb") as stream:
+    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+        digest.update(chunk)
 try:
     commit = subprocess.check_output(
         ["git", "-C", root, "rev-parse", "HEAD"], text=True,
@@ -75,7 +79,7 @@ metadata = {
     "image_builder_image": builder_ref,
     "image_builder_image_id": builder_id,
     "iso": iso.name,
-    "iso_sha256": hashlib.sha256(iso.read_bytes()).hexdigest(),
+    "iso_sha256": digest.hexdigest(),
 }
 Path("BUILD-METADATA.json").write_text(
     json.dumps(metadata, indent=2, sort_keys=True) + "\n",
