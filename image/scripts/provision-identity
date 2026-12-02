@@ -27,10 +27,13 @@ if [[ -f "$identity" && "$(stat -c %h -- "$identity")" != "1" ]]; then
   exit 1
 fi
 
-if [[ -s "$identity" ]] && grep -Eq '^CROW_OS_SIGNING_KEY=[0-9a-fA-F]{64}$' "$identity"; then
-  chown root:root "$identity"
-  chmod 0600 "$identity"
-  exit 0
+if [[ -s "$identity" ]]; then
+  mapfile -t identity_lines < "$identity"
+  if [[ ${#identity_lines[@]} -eq 1 && "${identity_lines[0]}" =~ ^CROW_OS_SIGNING_KEY=[0-9a-fA-F]{64}$ ]]; then
+    chown root:root "$identity"
+    chmod 0600 "$identity"
+    exit 0
+  fi
 fi
 
 umask 077
