@@ -8,6 +8,7 @@ IMAGE_REF="${CROW_BOOTC_REF:-localhost/crow-os-bootc:ci}"
 IMAGE_BUILDER_IMAGE="${IMAGE_BUILDER_IMAGE:-ghcr.io/osbuild/image-builder-cli:latest}"
 
 command -v podman >/dev/null || { echo "podman is required" >&2; exit 2; }
+command -v python3 >/dev/null || { echo "python3 is required to write build metadata" >&2; exit 2; }
 mkdir -p "$OUT_DIR"
 
 # Pull build inputs once and record their resolved local image IDs. This makes
@@ -44,31 +45,43 @@ fi
 (
   cd "$OUT_DIR"
   sha256sum "$(basename "$ISO")" > SHA256SUMS
-  BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  GIT_COMMIT="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || printf unknown)"
-  jq -n \
-    --arg built_at "$BUILT_AT" \
-    --arg git_commit "$GIT_COMMIT" \
-    --arg fedora_bootc_image "$FEDORA_BOOTC_IMAGE" \
-    --arg fedora_base_image_id "$BASE_IMAGE_ID" \
-    --arg bootc_image_ref "$IMAGE_REF" \
-    --arg bootc_image_id "$BOOTC_IMAGE_ID" \
-    --arg image_builder_image "$IMAGE_BUILDER_IMAGE" \
-    --arg image_builder_image_id "$BUILDER_IMAGE_ID" \
-    --arg iso "$(basename "$ISO")" \
-    --arg iso_sha256 "$(awk '{print $1}' SHA256SUMS)" \
-    '{
-      built_at: $built_at,
-      git_commit: $git_commit,
-      fedora_bootc_image: $fedora_bootc_image,
-      fedora_base_image_id: $fedora_base_image_id,
-      bootc_image_ref: $bootc_image_ref,
-      bootc_image_id: $bootc_image_id,
-      image_builder_image: $image_builder_image,
-      image_builder_image_id: $image_builder_image_id,
-      iso: $iso,
-      iso_sha256: $iso_sha256
-    }' > BUILD-METADATA.json
+  python3 - "$ROOT" "$FEDORA_BOOTC_IMAGE" "$BASE_IMAGE_ID" \
+    "$IMAGE_REF" "$BOOTC_IMAGE_ID" "$IMAGE_BUILDER_IMAGE" \
+    "$BUILDER_IMAGE_ID" "$ISO" <<'PY'
+import hashlib
+import json
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+root, fedora_ref, base_id, bootc_ref, bootc_id, builder_ref, builder_id, iso_arg = sys.argv[1:]
+iso = Path(iso_arg)
+try:
+    commit = subprocess.check_output(
+        ["git", "-C", root, "rev-parse", "HEAD"], text=True,
+        stderr=subprocess.DEVNULL,
+    ).strip()
+except (OSError, subprocess.CalledProcessError):
+    commit = "unknown"
+
+metadata = {
+    "built_at": datetime.now(timezone.utc).isoformat(),
+    "git_commit": commit,
+    "fedora_bootc_image": fedora_ref,
+    "fedora_base_image_id": base_id,
+    "bootc_image_ref": bootc_ref,
+    "bootc_image_id": bootc_id,
+    "image_builder_image": builder_ref,
+    "image_builder_image_id": builder_id,
+    "iso": iso.name,
+    "iso_sha256": hashlib.sha256(iso.read_bytes()).hexdigest(),
+}
+Path("BUILD-METADATA.json").write_text(
+    json.dumps(metadata, indent=2, sort_keys=True) + "\\n",
+    encoding="utf-8",
+)
+PY
 )
 
 printf 'ISO: %s\n' "$ISO"
