@@ -91,6 +91,29 @@ class LLMWorker:
                 f"Plan reference line: plan:{job_id}",
                 on_token=(lambda t: outputs[job_id].__setitem__(
                     "live", outputs[job_id].get("live", "") + t)) if outputs is not None else None)
+            # Smaller local models occasionally omit the plan reference.
+            # Give the model one bounded repair attempt; the deterministic
+            # tester still rejects a second omission.
+            if f"plan:{job_id}" not in artifact:
+                repair_prompt = (
+                    f"The artifact is missing the exact required reference "
+                    f"line plan:{job_id}. Return the corrected complete artifact "
+                    f"and include that reference line verbatim. Do not use a "
+                    f"placeholder such as {{REF}}."
+                )
+                artifact = self.client.chat_stream(
+                    PROMPTS["coder"],
+                    f"Objective: {objective}\nPlan:\n{plan}\n{context}"
+                    f"Previous artifact:\n{artifact}\n\n{repair_prompt}",
+                    on_token=(lambda t: outputs[job_id].__setitem__(
+                        "live", outputs[job_id].get("live", "") + t))
+                    if outputs is not None else None,
+                )
+                self.ledger.append("crow-os/kernel", "coder.repair", {
+                    "job_id": job_id, "reason": "missing_plan_reference",
+                    "artifact_chars": len(artifact),
+                    "reference_present": f"plan:{job_id}" in artifact,
+                })
             state = self.workflow.report(job_id, "coder", bool(artifact.strip()),
                                          f"artifact chars={len(artifact)}")
             if outputs is not None:
