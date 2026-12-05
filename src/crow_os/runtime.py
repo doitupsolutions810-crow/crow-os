@@ -171,11 +171,9 @@ class Kernel:
         worker = LLMWorker(self.broker, self.workflow, self.ledger, client,
                            tools=ToolRunner(self.broker, cap,
                                             allow_private=self.allow_private_tools)
-                           if tools_enabled else None)
-        job = worker.run(objective, cap, outputs=self.outputs, job_id=job_id)
-        if job["status"] == "completed":
-            self._persist_artifact(job["job_id"])
-        return job
+                           if tools_enabled else None,
+                           persist_artifact=self._persist_artifact)
+        return worker.run(objective, cap, outputs=self.outputs, job_id=job_id)
 
     MAX_SPAWN_DEPTH = 2
 
@@ -274,7 +272,8 @@ class Kernel:
                              client, tools=tools, spawner=spawner,
                              file_tools=file_tools,
                              connector_call=connector_call
-                             if tools_enabled else None)
+                             if tools_enabled else None,
+                             persist_artifact=self._persist_artifact)
         if job_id is None:
             job_id = self.workflow.create_job(
                 objective, chain=[agent_id, "governance"])
@@ -282,7 +281,6 @@ class Kernel:
                          outputs=self.outputs, job_id=job_id,
                          memory=self.agent_memory_read(agent_id))
         if job["status"] == "completed":
-            self._persist_artifact(job["job_id"])
             out = self.outputs.get(job["job_id"]) or {}
             import time as _time
             self.agent_memory_append(
@@ -498,6 +496,8 @@ class Kernel:
             for f in fleet)
         self.outputs[job_id] = {"plan": "", "artifact": summary,
                                 "fleet": fleet}
+        if passed:
+            self._persist_artifact(job_id)
         state = self.workflow.report(
             job_id, "fleet", passed,
             f"{sum(1 for f in fleet if f['status'] == 'completed')}/{len(fleet)} members completed")
@@ -505,10 +505,7 @@ class Kernel:
             verdict = self.ledger.verify()
             self.workflow.report(job_id, "governance", verdict["ok"],
                                  f"ledger ok={verdict['ok']}")
-        job = self.workflow.get(job_id)
-        if job["status"] == "completed":
-            self._persist_artifact(job_id)
-        return job
+        return self.workflow.get(job_id)
 
     # -- federation -----------------------------------------------------
     @property
@@ -629,11 +626,10 @@ class Kernel:
 
         self.outputs[job_id] = {"plan": json.dumps(plan, indent=2), "artifact": artifact}
 
+        self._persist_artifact(job_id)
+
         # governance: the trust layer must verify before completion
         verdict = self.ledger.verify()
         self.workflow.report(job_id, "governance", verdict["ok"],
                              f"ledger ok={verdict['ok']} entries={verdict['entries']}")
-        job = self.workflow.get(job_id)
-        if job["status"] == "completed":
-            self._persist_artifact(job_id)
-        return job
+        return self.workflow.get(job_id)

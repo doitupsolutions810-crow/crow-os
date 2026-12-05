@@ -9,6 +9,7 @@ kernel disposes.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import re
@@ -39,12 +40,14 @@ class WorkerError(Exception):
 
 class LLMWorker:
     def __init__(self, broker: Broker, workflow: Workflow, ledger: Ledger,
-                 client: OllamaClient, tools: ToolRunner | None = None):
+                 client: OllamaClient, tools: ToolRunner | None = None,
+                 persist_artifact: Callable[[str], None] | None = None):
         self.broker = broker
         self.workflow = workflow
         self.ledger = ledger
         self.client = client
         self.tools = tools
+        self.persist_artifact = persist_artifact
 
     def run(self, objective: str, cap: dict[str, Any],
             outputs: dict | None = None,
@@ -136,6 +139,9 @@ class LLMWorker:
                     state["error"] = "missing plan reference line"
                 return state
 
+            if self.persist_artifact is not None:
+                self.persist_artifact(job_id)
+
             # governance (deterministic: ledger must verify)
             role = "governance"
             verdict = self.ledger.verify()
@@ -163,7 +169,8 @@ class AgentWorker:
 
     def __init__(self, broker: Broker, workflow: Workflow, ledger: Ledger,
                  client: OllamaClient, tools: ToolRunner | None = None,
-                 spawner=None, file_tools=None, connector_call=None):
+                 spawner=None, file_tools=None, connector_call=None,
+                 persist_artifact: Callable[[str], None] | None = None):
         self.broker = broker
         self.workflow = workflow
         self.ledger = ledger
@@ -172,6 +179,7 @@ class AgentWorker:
         self.spawner = spawner  # callable(parent_job_id, agent_id, objective) -> job
         self.file_tools = file_tools
         self.connector_call = connector_call
+        self.persist_artifact = persist_artifact
 
     def run(self, objective: str, agent: dict[str, Any], cap: dict[str, Any],
             outputs: dict | None = None,
@@ -292,6 +300,8 @@ class AgentWorker:
                                          "error": f"{type(e).__name__}: {e}"})
                 if subs and outputs is not None:
                     outputs[job_id]["subagents"] = subs
+            if self.persist_artifact is not None:
+                self.persist_artifact(job_id)
             role = "governance"
             verdict = self.ledger.verify()
             self.workflow.report(job_id, "governance", verdict["ok"],

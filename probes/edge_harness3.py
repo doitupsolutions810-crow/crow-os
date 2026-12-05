@@ -86,10 +86,10 @@ def n8():
     # Ed25519-signed ledger: append/verify, forged rewrite rejected
     try:
         from crow_os.signers import Ed25519Signer
+        signer = Ed25519Signer.generate()
     except ImportError:
         return True, "skipped (no cryptography)"
     import tempfile as tf
-    signer = Ed25519Signer.generate()
     led = Ledger(Path(tf.mkdtemp()) / "l.jsonl", signer=signer)
     led.append("t", "job.created", {"job_id": "x", "objective": "y"})
     ok1 = led.verify()["ok"]
