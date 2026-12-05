@@ -17,7 +17,8 @@ from crow_os.intelligence import (
     validate_event,
 )
 from crow_os.ledger import Ledger
-from crow_os.signers import HmacSigner
+from crow_os.signers import Ed25519Signer, HmacSigner
+from crow_os.checkpoint import CheckpointError, create_checkpoint, verify_checkpoint
 
 
 class AvroneI2EventContractTests(unittest.TestCase):
@@ -116,6 +117,35 @@ class AvroneI2EventContractTests(unittest.TestCase):
         event["payload"] = {"blob": "x" * (256 * 1024 + 1)}
         with self.assertRaises(IntelligenceEventError):
             validate_event(event)
+
+    def test_public_checkpoint_verifies_and_rejects_tampering(self):
+        append_intelligence_event(self.ledger, self.event())
+        signer = Ed25519Signer.generate()
+        verifier = Ed25519Signer.verifier(signer.public_key())
+        checkpoint = create_checkpoint(
+            self.path, b"avrone-i2-test-signing-key-32bytes", signer)
+        self.assertEqual(verify_checkpoint(checkpoint, verifier)["entries"], 1)
+        altered = dict(checkpoint, ledger=checkpoint["ledger"].replace("src-001", "src-002"))
+        with self.assertRaisesRegex(CheckpointError, "signature"):
+            verify_checkpoint(altered, verifier)
+        with self.assertRaisesRegex(CheckpointError, "signature"):
+            verify_checkpoint(checkpoint, Ed25519Signer.generate())
+        body = {key: altered[key] for key in ("schema", "entries", "ledger")}
+        altered["signature"] = signer.sign(body)
+        with self.assertRaisesRegex(CheckpointError, "invalid checkpoint ledger"):
+            verify_checkpoint(altered, verifier)
+
+    def test_checkpoint_rejects_corrupt_or_empty_ledger(self):
+        signer = Ed25519Signer.generate()
+        self.path.touch()
+        with self.assertRaises(CheckpointError):
+            create_checkpoint(self.path, b"avrone-i2-test-signing-key-32bytes", signer)
+        append_intelligence_event(self.ledger, self.event())
+        with self.assertRaises(CheckpointError):
+            create_checkpoint(self.path, b"wrong-secret-at-least-16-bytes", signer)
+        self.path.write_text(self.path.read_text().replace("src-001", "src-002"))
+        with self.assertRaises(CheckpointError):
+            create_checkpoint(self.path, b"avrone-i2-test-signing-key-32bytes", signer)
 
 
 if __name__ == "__main__":
