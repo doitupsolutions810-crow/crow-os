@@ -26,7 +26,7 @@ from .federation import (FederationError, Identity, PeerStore,
 from .fs import CrowFS
 from .ledger import Ledger
 from .signers import HmacSigner
-from .llm import DEFAULT_BASE, DEFAULT_MODEL, OllamaClient
+from .llm import DEFAULT_BASE, DEFAULT_MODEL, OllamaClient, resolve_model
 from .workflow import Workflow
 from .worker import LLMWorker
 
@@ -73,6 +73,8 @@ class Kernel:
                 == "production")
         self._production = mode
         secret_path = self.home / SECRET_FILE
+        if secret_path.is_symlink():
+            raise KernelError("broker.secret must not be a symlink")
         if mode:
             # GAP-015: production never starts on deterministic,
             # path-derived "secret" material. Signing identity must
@@ -101,6 +103,10 @@ class Kernel:
             secret = secret_path.read_bytes()
             self.signing_backend = ("hmac-sha256 (dev, path-derived; "
                                     "not for production)")
+        if os.name == "posix":
+            # The broker secret signs the capability state and Crow ledger.
+            # Keep it private even in local development homes.
+            os.chmod(secret_path, 0o600)
         self.ledger = Ledger(self.home / "ledger.jsonl", signer=HmacSigner(secret))
         if not self.ledger.path.exists():
             # A kernel home always has its ledger: an absent file then
@@ -143,7 +149,7 @@ class Kernel:
             return  # best-effort; the job already completed
         self.ledger.append("crow-os/tools", "tool.invoked", {
             "job_id": job_id, "tool": rec["tool"], "path": rec["path"],
-            "bytes": rec["bytes"]})
+            "bytes": rec["bytes"], "by": "kernel"})
         self.outputs[job_id]["saved_to"] = rec["path"]
 
     def run_llm(self, objective: str, model: str | None = None,
@@ -151,8 +157,9 @@ class Kernel:
                 job_id: str | None = None,
                 tools_enabled: bool = True) -> dict[str, Any]:
         """Full chain with an LLM behind the capability gate (v0.2)."""
+        selected_model = resolve_model(model, base_url or DEFAULT_BASE)
         client = OllamaClient(base_url=base_url or DEFAULT_BASE,
-                              model=model or DEFAULT_MODEL)
+                              model=selected_model)
         cap = self.broker.issue(
             "crow-os/kernel",
             [{"method": "EXECUTE", "resource": "jobs.debugger"},
@@ -164,11 +171,9 @@ class Kernel:
         worker = LLMWorker(self.broker, self.workflow, self.ledger, client,
                            tools=ToolRunner(self.broker, cap,
                                             allow_private=self.allow_private_tools)
-                           if tools_enabled else None)
-        job = worker.run(objective, cap, outputs=self.outputs, job_id=job_id)
-        if job["status"] == "completed":
-            self._persist_artifact(job["job_id"])
-        return job
+                           if tools_enabled else None,
+                           persist_artifact=self._persist_artifact)
+        return worker.run(objective, cap, outputs=self.outputs, job_id=job_id)
 
     MAX_SPAWN_DEPTH = 2
 
@@ -242,8 +247,10 @@ class Kernel:
                    for t in agent.get("tools") or []]
         cap = self.broker.issue("crow-os/kernel", rights,
                                 ttl_seconds=900, rate_limit=20)
+        selected_model = resolve_model(
+            model or agent.get("model"), base_url or DEFAULT_BASE)
         client = OllamaClient(base_url=base_url or DEFAULT_BASE,
-                              model=model or agent.get("model") or DEFAULT_MODEL)
+                              model=selected_model)
         from .tools import ToolRunner
         tools = ToolRunner(self.broker, cap,
                            allow_private=self.allow_private_tools) \
@@ -265,7 +272,8 @@ class Kernel:
                              client, tools=tools, spawner=spawner,
                              file_tools=file_tools,
                              connector_call=connector_call
-                             if tools_enabled else None)
+                             if tools_enabled else None,
+                             persist_artifact=self._persist_artifact)
         if job_id is None:
             job_id = self.workflow.create_job(
                 objective, chain=[agent_id, "governance"])
@@ -273,7 +281,6 @@ class Kernel:
                          outputs=self.outputs, job_id=job_id,
                          memory=self.agent_memory_read(agent_id))
         if job["status"] == "completed":
-            self._persist_artifact(job["job_id"])
             out = self.outputs.get(job["job_id"]) or {}
             import time as _time
             self.agent_memory_append(
@@ -489,6 +496,8 @@ class Kernel:
             for f in fleet)
         self.outputs[job_id] = {"plan": "", "artifact": summary,
                                 "fleet": fleet}
+        if passed:
+            self._persist_artifact(job_id)
         state = self.workflow.report(
             job_id, "fleet", passed,
             f"{sum(1 for f in fleet if f['status'] == 'completed')}/{len(fleet)} members completed")
@@ -496,10 +505,7 @@ class Kernel:
             verdict = self.ledger.verify()
             self.workflow.report(job_id, "governance", verdict["ok"],
                                  f"ledger ok={verdict['ok']}")
-        job = self.workflow.get(job_id)
-        if job["status"] == "completed":
-            self._persist_artifact(job_id)
-        return job
+        return self.workflow.get(job_id)
 
     # -- federation -----------------------------------------------------
     @property
@@ -620,11 +626,10 @@ class Kernel:
 
         self.outputs[job_id] = {"plan": json.dumps(plan, indent=2), "artifact": artifact}
 
+        self._persist_artifact(job_id)
+
         # governance: the trust layer must verify before completion
         verdict = self.ledger.verify()
         self.workflow.report(job_id, "governance", verdict["ok"],
                              f"ledger ok={verdict['ok']} entries={verdict['entries']}")
-        job = self.workflow.get(job_id)
-        if job["status"] == "completed":
-            self._persist_artifact(job_id)
-        return job
+        return self.workflow.get(job_id)

@@ -3,6 +3,8 @@
 A personal agent operating system, built as the consolidated form of the
 Crow / DoItUp experiments audited on 2026-11-15.
 
+Current release: **0.16.10**.
+
 The audit's conclusion drives the design: the agent runtime was becoming
 real, while the trust layer was becoming a description of itself. Crow OS
 inverts that priority order:
@@ -31,20 +33,27 @@ inverts that priority order:
 - `src/crow_os/runtime.py` — kernel tying ledger + capabilities + workflow
 - `src/crow_os/signers.py` — HMAC dev signer + Ed25519 production signer
 - `src/crow_os/llm.py` / `worker.py` — Ollama client and the
-  capability-gated LLM worker (v0.2)
+  capability-gated LLM worker
 - `src/crow_os/cli.py` — `crow` command line
+- `src/crow_os/federation.py` — signed dispatch between independent homes
+- `src/crow_os/intelligence.py` — validated external event contract
 
 ## Run
 
 ```bash
-PYTHONPATH=src python3 -m crow_os demo --home /tmp/crow-home
-# LLM-backed run (local Ollama; model via --model or CROW_OS_MODEL,
-# default qwen2.5-coder:32b; endpoint via --ollama or OLLAMA_HOST):
-crow --home /tmp/crow-home run --objective "build the OS"
-PYTHONPATH=src python3 -m crow_os verify --home /tmp/crow-home
-PYTHONPATH=src python3 -m unittest discover -s tests -v
+python3 -m pip install -e ".[test]"
+crow --home /tmp/crow-home demo
+crow --home /tmp/crow-home verify
+./scripts/check.sh
 ```
 
-Status: v0.2 — kernel + Ollama worker behind the capability gate. Deliberately small — the kernel proves the trust
-invariants first; LLM agents, fleet dispatch and federation plug in
-behind the same capability and ledger contracts.
+Ollama-backed runs use a locally installed model selected with `--model`,
+`CROW_OS_MODEL`, or `OLLAMA_HOST`. The `test` extra installs the
+cryptography package used by Ed25519 federation and signature checks.
+Production mode requires an externally provisioned signing key.
+
+The kernel also supports capability-gated network, filesystem, and connector
+tools; custom agents, routines, fleets, and signed federation; and validated
+AVRONE-I2 events appended to the existing signed ledger. The model proposes
+work; deterministic kernel policy and ledger verification decide whether it
+completes.

@@ -142,6 +142,27 @@ class Gap014AtomicUsageTests(unittest.TestCase):
         with self.assertRaises(CapabilityError):
             b1.authorize(cap, "GET", "/data/x")
 
+    def test_separate_fresh_state_files_do_not_create_empty_signed_state(self):
+        d = Path(tempfile.mkdtemp())
+        first_path = d / "first.json"
+        second_path = d / "second.json"
+        first = Broker(SECRET, state_path=first_path)
+        cap = first.issue("agent", RIGHTS, rate_limit=2)
+        self.assertEqual(first.authorize(cap, "GET", "/data/x")["status"], "ok")
+
+        # A second broker with a separate, not-yet-created state file must
+        # start with an empty independent lineage budget, not parse the
+        # empty file created by acquiring its process lock.
+        second = Broker(SECRET, state_path=second_path)
+        self.assertFalse(second_path.exists())
+        self.assertEqual(second.authorize(cap, "GET", "/data/x")["status"], "ok")
+        self.assertTrue(second_path.exists())
+        self.assertTrue(second_path.with_name(second_path.name + ".lock").exists())
+
+        # The state it persisted is signed and can be reopened normally.
+        reopened = Broker(SECRET, state_path=second_path)
+        self.assertEqual(reopened.authorize(cap, "GET", "/data/x")["status"], "ok")
+
     def test_state_file_forgery_still_fails_closed(self):
         d = tempfile.mkdtemp()
         state_path = Path(d) / "broker_state.json"

@@ -364,4 +364,5 @@ def r8():
     return ok, f"fresh-kernel fire -> {job['status']}, fired={att} (false={false_att}, stranded={stranded}), ledger ok={k.ledger.verify()['ok']}"
 
 probe("R8 fresh kernel: ledger verifies, normal fire still completes", r8)
-print(f"{sum(1 for _, ok in results if ok)}/{len(results)} passed")
+failed = [name for name, ok in results if not ok]
+print(f"{len(results) - len(failed)}/{len(results)} passed; failures: {failed}")

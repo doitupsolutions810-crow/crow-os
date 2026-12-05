@@ -92,15 +92,28 @@ class Ledger:
                     out.append(json.loads(line))
             return out
 
+    def snapshot(self) -> str:
+        """Read a consistent ledger snapshot while writers are excluded."""
+        with self._lock:
+            with self.path.open("r") as f:
+                fcntl.flock(f, fcntl.LOCK_SH)
+                return f.read()
+
     def verify(self) -> dict[str, Any]:
         """Return {ok, entries, errors}. Never raises for bad data."""
-        if not self.path.exists():
+        try:
+            text = self.snapshot()
+        except FileNotFoundError:
             return {"ok": False, "entries": 0,
                     "errors": [f"ledger missing: {self.path}"]}
+        return self.verify_text(text)
+
+    def verify_text(self, text: str) -> dict[str, Any]:
+        """Verify an already captured ledger snapshot."""
         errors: list[str] = []
         entries: list[dict[str, Any]] = []
         prev_digest = None
-        for i, line in enumerate(self.path.read_text().splitlines()):
+        for i, line in enumerate(text.splitlines()):
             if not line.strip():
                 continue
             try:

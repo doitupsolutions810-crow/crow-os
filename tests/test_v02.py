@@ -273,6 +273,7 @@ class WiringRegressionTests(unittest.TestCase):
         # stranded jobs (probe P12 flake). Readers now take LOCK_SH.
         import threading as th
         ledger = Ledger(Path(tempfile.mkdtemp()) / "l.jsonl")
+        ledger.append("t", "x", {"n": -1})
         errors, stop = [], []
         def writer():
             for i in range(40):
@@ -282,10 +283,45 @@ class WiringRegressionTests(unittest.TestCase):
                 try:
                     for e in ledger.read():
                         assert isinstance(e["seq"], int)
-                    ledger.verify()
+                    verdict = ledger.verify()
+                    assert verdict["ok"], verdict
                 except Exception as e:  # noqa: BLE001
                     errors.append(e)
         w = th.Thread(target=writer); r = th.Thread(target=reader)
         r.start(); w.start(); w.join(); stop.append(True); r.join()
         self.assertEqual(errors, [])
-        self.assertEqual(ledger.verify()["entries"], 40)
+        self.assertEqual(ledger.verify()["entries"], 41)
+
+    def test_verify_waits_for_exclusive_file_writer(self):
+        import fcntl
+        from unittest import mock
+
+        ledger = Ledger(Path(tempfile.mkdtemp()) / "l.jsonl")
+        ledger.append("t", "x", {"n": 0})
+        waiting = threading.Event()
+        finished = threading.Event()
+        result = []
+        real_flock = fcntl.flock
+
+        def tracked_flock(file_obj, operation):
+            if operation == fcntl.LOCK_SH:
+                waiting.set()
+            return real_flock(file_obj, operation)
+
+        with ledger.path.open("a+") as writer:
+            real_flock(writer, fcntl.LOCK_EX)
+            with mock.patch("fcntl.flock", side_effect=tracked_flock):
+                def verify():
+                    result.append(ledger.verify())
+                    finished.set()
+
+                thread = threading.Thread(target=verify)
+                thread.start()
+                try:
+                    self.assertTrue(waiting.wait(timeout=2))
+                    self.assertFalse(finished.wait(timeout=0.1))
+                finally:
+                    real_flock(writer, fcntl.LOCK_UN)
+                    thread.join(timeout=2)
+        self.assertFalse(thread.is_alive())
+        self.assertTrue(result[0]["ok"], result[0])

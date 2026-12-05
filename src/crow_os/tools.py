@@ -1,29 +1,14 @@
-"""Network tooling for agents (v0.6) — capability-gated, SSRF-guarded.
-
-The most dangerous sentence in an agent OS is "the model can browse".
-So the network tools here are built like everything else in Crow OS:
-
-- No capability, no network: every call authorizes `TOOL <name>`
-  through the broker BEFORE any socket is opened.
-- SSRF guard on every hop: scheme must be http/https, the host's
-  resolved IPs must all be public (loopback, RFC1918, link-local,
-  metadata and benchmarking ranges are refused), and redirects are
-  re-validated hop by hop. (The same guard the daemon's recon tools
-  apply — learned from the audit.)
-- Bounded: 10s timeout, 64KB read cap, excerpt returned to the model
-  is capped again. Failures are ToolError — callers fail closed.
-- Attested: every invocation is written to the ledger by the caller
-  (tool.invoked) with tool, host, status and byte count — never the
-  fetched content itself.
-"""
+"""Capability-gated tools with DNS-pinned outbound connections."""
 from __future__ import annotations
 
+import http.client
 import ipaddress
 import socket
+import ssl
 import urllib.error
 import urllib.request
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 
 from .capabilities import Broker
 
@@ -36,23 +21,40 @@ TOOLS = ["net.fetch", "net.resolve", "fs.list", "fs.read", "fs.write",
 
 
 class ToolError(Exception):
-    pass
+    """A tool was denied or its bounded operation failed."""
 
 
 def _ip_blocked(ip_text: str) -> bool:
     try:
-        ip = ipaddress.ip_address(ip_text)
+        ip = ipaddress.ip_address(ip_text.split("%", 1)[0])
     except ValueError:
         return True
-    return (ip.is_private or ip.is_loopback or ip.is_link_local
-            or ip.is_multicast or ip.is_reserved or ip.is_unspecified)
+    if isinstance(ip, ipaddress.IPv6Address):
+        # Transition mechanisms can carry an otherwise forbidden IPv4
+        # destination inside a globally-looking IPv6 address.
+        embedded = ip.ipv4_mapped or ip.sixtofour
+        if embedded is not None and not embedded.is_global:
+            return True
+        if ip.teredo is not None:
+            client_ip, server_ip = ip.teredo
+            if not client_ip.is_global or not server_ip.is_global:
+                return True
+        if ip in ipaddress.ip_network("64:ff9b::/96"):
+            embedded_v4 = ipaddress.IPv4Address(int(ip) & 0xffffffff)
+            if not embedded_v4.is_global:
+                return True
+        if ip in ipaddress.ip_network("64:ff9b:1::/48"):
+            return True
+    # is_global also rejects CGNAT (100.64/10), benchmarking, documentation,
+    # private, loopback, link-local, multicast and reserved destinations.
+    return not ip.is_global
 
 
 def _resolve_checked(host: str, allow_private: bool) -> list[str]:
     try:
         infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
-    except socket.gaierror as e:
-        raise ToolError(f"cannot resolve {host}: {e}") from e
+    except socket.gaierror as exc:
+        raise ToolError(f"cannot resolve {host}: {exc}") from exc
     ips = sorted({info[4][0] for info in infos})
     if not ips:
         raise ToolError(f"cannot resolve {host}: no addresses")
@@ -64,15 +66,106 @@ def _resolve_checked(host: str, allow_private: bool) -> list[str]:
     return ips
 
 
+def _pinned_create_connection(address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT,
+                              source_address=None, *, pinned_ips=None):
+    """Connect to previously checked numeric IPs without resolving the host again."""
+    host, port = address
+    ips = list(pinned_ips or [])
+    if not ips:
+        raise ToolError("no pinned destination addresses")
+    last_error = None
+    for ip_text in ips:
+        try:
+            ip = ipaddress.ip_address(ip_text.split("%", 1)[0])
+            family = socket.AF_INET6 if ip.version == 6 else socket.AF_INET
+            sock = socket.socket(family, socket.SOCK_STREAM)
+            try:
+                if timeout is not socket._GLOBAL_DEFAULT_TIMEOUT:
+                    sock.settimeout(timeout)
+                if source_address:
+                    sock.bind(source_address)
+                sockaddr = ((str(ip), port, 0, 0) if family == socket.AF_INET6
+                            else (str(ip), port))
+                sock.connect(sockaddr)
+                return sock
+            except Exception:
+                sock.close()
+                raise
+        except OSError as exc:
+            last_error = exc
+    if last_error:
+        raise last_error
+    raise ToolError("no usable pinned destination address")
+
+
+class _PinnedHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, host, *args, pinned_ips, **kwargs):
+        self._pinned_ips = tuple(pinned_ips)
+        super().__init__(host, *args, **kwargs)
+
+    def connect(self):
+        self.sock = _pinned_create_connection(
+            (self.host, self.port), self.timeout, self.source_address,
+            pinned_ips=self._pinned_ips)
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, host, *args, pinned_ips, **kwargs):
+        self._pinned_ips = tuple(pinned_ips)
+        super().__init__(host, *args, **kwargs)
+
+    def connect(self):
+        sock = _pinned_create_connection(
+            (self.host, self.port), self.timeout, self.source_address,
+            pinned_ips=self._pinned_ips)
+        try:
+            self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+        except Exception:
+            sock.close()
+            raise
+
+
+class _PinnedHTTPHandler(urllib.request.HTTPHandler):
+    def __init__(self, allow_private: bool):
+        super().__init__()
+        self.allow_private = allow_private
+
+    def http_open(self, req):
+        host = urlsplit(req.full_url).hostname
+        if not host:
+            raise ToolError("URL has no host")
+        pinned = _resolve_checked(host, self.allow_private)
+        return self.do_open(
+            lambda h, **kw: _PinnedHTTPConnection(
+                h, pinned_ips=pinned, **kw), req)
+
+
+class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self, allow_private: bool):
+        super().__init__()
+        self.allow_private = allow_private
+
+    def https_open(self, req):
+        host = urlsplit(req.full_url).hostname
+        if not host:
+            raise ToolError("URL has no host")
+        pinned = _resolve_checked(host, self.allow_private)
+        return self.do_open(
+            lambda h, **kw: _PinnedHTTPSConnection(
+                h, pinned_ips=pinned, context=self._context, check_hostname=self._check_hostname,
+                **kw), req)
+
+
 class _GuardedRedirectHandler(urllib.request.HTTPRedirectHandler):
     def __init__(self, allow_private: bool):
         super().__init__()
         self._allow_private = allow_private
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        host = urlparse(newurl).hostname
-        if host:
-            _resolve_checked(host, self._allow_private)
+        parsed = urlsplit(newurl)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise ToolError("redirect target scheme or host is not allowed")
+        _resolve_checked(parsed.hostname, self._allow_private)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -87,7 +180,6 @@ class ToolRunner:
         self.timeout = timeout
         self.calls: list[dict[str, Any]] = []
 
-    # -- net.resolve ----------------------------------------------------
     def resolve(self, host: str) -> dict[str, Any]:
         self.broker.authorize(self.cap, "TOOL", "net.resolve")
         ips = _resolve_checked(host, self.allow_private)
@@ -95,39 +187,43 @@ class ToolRunner:
         self.calls.append(result)
         return result
 
-    # -- net.fetch ------------------------------------------------------
     def fetch(self, url: str) -> dict[str, Any]:
-        # The gate is checked BEFORE any network activity, always.
+        # Capability validation must happen before parsing or network activity.
         self.broker.authorize(self.cap, "TOOL", "net.fetch")
-        parsed = urlparse(url)
+        parsed = urlsplit(url)
         if parsed.scheme not in ("http", "https"):
             raise ToolError(f"scheme not allowed: {parsed.scheme or '(none)'}")
-        host = parsed.hostname
-        if not host:
+        if not parsed.hostname:
             raise ToolError("URL has no host")
-        _resolve_checked(host, self.allow_private)
+        if parsed.username is not None or parsed.password is not None:
+            raise ToolError("URL credentials are not allowed")
+
         opener = urllib.request.build_opener(
-            _GuardedRedirectHandler(self.allow_private))
+            urllib.request.ProxyHandler({}),  # a proxy must not bypass the pinned peer
+            _GuardedRedirectHandler(self.allow_private),
+            _PinnedHTTPHandler(self.allow_private),
+            _PinnedHTTPSHandler(self.allow_private),
+        )
         req = urllib.request.Request(
-            url, headers={"User-Agent": "CrowOS/0.6 net.fetch"})
+            url, headers={"User-Agent": "CrowOS/0.7 net.fetch"})
         try:
-            with opener.open(req, timeout=self.timeout) as resp:
-                status = resp.status
+            with opener.open(req, timeout=self.timeout) as response:
+                status = response.status
                 chunks, total = [], 0
                 while total <= MAX_BYTES:
-                    chunk = resp.read(min(8192, MAX_BYTES + 1 - total))
+                    chunk = response.read(min(8192, MAX_BYTES + 1 - total))
                     if not chunk:
                         break
                     chunks.append(chunk)
                     total += len(chunk)
-                final_url = resp.geturl()
+                final_url = response.geturl()
         except ToolError:
             raise
-        except (urllib.error.URLError, OSError, ValueError) as e:
-            raise ToolError(f"fetch failed for {host}: {e}") from e
+        except (urllib.error.URLError, OSError, ValueError, ssl.SSLError) as exc:
+            raise ToolError(f"fetch failed for {parsed.hostname}: {exc}") from exc
         body = b"".join(chunks)[:MAX_BYTES]
         result = {
-            "tool": "net.fetch", "host": host, "url": url,
+            "tool": "net.fetch", "host": parsed.hostname, "url": url,
             "final_url": final_url, "status": status,
             "bytes": total, "truncated": total > MAX_BYTES,
             "excerpt": body.decode("utf-8", "replace")[:EXCERPT_CHARS],
@@ -137,12 +233,7 @@ class ToolRunner:
 
 
 class FileTools:
-    """Capability-gated access to the OS file system (CrowFS).
-
-    Same discipline as the network tools: the broker authorizes
-    `TOOL fs.<op>` BEFORE any disk I/O, and every call is recorded
-    for the caller to attest in the ledger.
-    """
+    """Capability-gated access to the OS file system (CrowFS)."""
 
     def __init__(self, broker: Broker, cap: dict[str, Any], fs):
         self.broker = broker
@@ -164,7 +255,7 @@ class FileTools:
                            "bytes": len(content.encode("utf-8"))})
         return {"tool": "fs.read", "path": vpath, "content": content}
 
-    def write(self, vpath: str, content: str) -> dict[str, Any]:
+    def write(self, vpath: str, content: str) -> dict:
         self.broker.authorize(self.cap, "TOOL", "fs.write")
         result = self.fs.write_file(vpath, content)
         record = {"tool": "fs.write", "path": result["path"],

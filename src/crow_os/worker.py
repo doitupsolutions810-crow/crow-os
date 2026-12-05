@@ -9,6 +9,7 @@ kernel disposes.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import re
@@ -39,12 +40,14 @@ class WorkerError(Exception):
 
 class LLMWorker:
     def __init__(self, broker: Broker, workflow: Workflow, ledger: Ledger,
-                 client: OllamaClient, tools: ToolRunner | None = None):
+                 client: OllamaClient, tools: ToolRunner | None = None,
+                 persist_artifact: Callable[[str], None] | None = None):
         self.broker = broker
         self.workflow = workflow
         self.ledger = ledger
         self.client = client
         self.tools = tools
+        self.persist_artifact = persist_artifact
 
     def run(self, objective: str, cap: dict[str, Any],
             outputs: dict | None = None,
@@ -91,6 +94,30 @@ class LLMWorker:
                 f"Plan reference line: plan:{job_id}",
                 on_token=(lambda t: outputs[job_id].__setitem__(
                     "live", outputs[job_id].get("live", "") + t)) if outputs is not None else None)
+            # Smaller local models occasionally omit the plan reference.
+            # Give the model one bounded repair attempt; the deterministic
+            # tester still rejects a second omission.
+            if f"plan:{job_id}" not in artifact:
+                repair_prompt = (
+                    f"The artifact is missing the exact required reference "
+                    f"line plan:{job_id}. Return the corrected complete artifact "
+                    f"and include that reference line verbatim. Do not use a "
+                    f"placeholder such as {{REF}}."
+                )
+                artifact = self.client.chat_stream(
+                    PROMPTS["coder"],
+                    f"Objective: {objective}\nPlan:\n{plan}\n{context}"
+                    f"Previous artifact:\n{artifact}\n\n{repair_prompt}",
+                    on_token=(lambda t: outputs[job_id].__setitem__(
+                        "live", outputs[job_id].get("live", "") + t))
+                    if outputs is not None else None,
+                )
+                self.ledger.append("crow-os/kernel", "coder.repair", {
+                    "job_id": job_id, "reason": "missing_plan_reference",
+                    "artifact_chars": len(artifact),
+                    "reference_present": f"plan:{job_id}" in artifact,
+                })
+            reference_present = f"plan:{job_id}" in artifact
             state = self.workflow.report(job_id, "coder", bool(artifact.strip()),
                                          f"artifact chars={len(artifact)}")
             if outputs is not None:
@@ -102,11 +129,18 @@ class LLMWorker:
 
             # tester (deterministic: criteria actually checked)
             role = "tester"
-            checks = [f"plan:{job_id}" in artifact, len(artifact.strip()) > 0]
+            reference_present = f"plan:{job_id}" in artifact
+            checks = [reference_present, len(artifact.strip()) > 0]
             state = self.workflow.report(job_id, "tester", all(checks),
-                                         f"criteria {sum(checks)}/{len(checks)}")
+                                         ("criteria " + str(sum(checks)) + "/" + str(len(checks))
+                                          if reference_present else "missing plan reference line"))
             if state["status"] == "failed":
+                if not reference_present:
+                    state["error"] = "missing plan reference line"
                 return state
+
+            if self.persist_artifact is not None:
+                self.persist_artifact(job_id)
 
             # governance (deterministic: ledger must verify)
             role = "governance"
@@ -135,7 +169,8 @@ class AgentWorker:
 
     def __init__(self, broker: Broker, workflow: Workflow, ledger: Ledger,
                  client: OllamaClient, tools: ToolRunner | None = None,
-                 spawner=None, file_tools=None, connector_call=None):
+                 spawner=None, file_tools=None, connector_call=None,
+                 persist_artifact: Callable[[str], None] | None = None):
         self.broker = broker
         self.workflow = workflow
         self.ledger = ledger
@@ -144,6 +179,7 @@ class AgentWorker:
         self.spawner = spawner  # callable(parent_job_id, agent_id, objective) -> job
         self.file_tools = file_tools
         self.connector_call = connector_call
+        self.persist_artifact = persist_artifact
 
     def run(self, objective: str, agent: dict[str, Any], cap: dict[str, Any],
             outputs: dict | None = None,
@@ -264,6 +300,8 @@ class AgentWorker:
                                          "error": f"{type(e).__name__}: {e}"})
                 if subs and outputs is not None:
                     outputs[job_id]["subagents"] = subs
+            if self.persist_artifact is not None:
+                self.persist_artifact(job_id)
             role = "governance"
             verdict = self.ledger.verify()
             self.workflow.report(job_id, "governance", verdict["ok"],

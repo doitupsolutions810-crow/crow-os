@@ -9,6 +9,9 @@ description = "Personal agent operating system kernel: attested ledger, exact ca
 requires-python = ">=3.11"
 dependencies = []
 
+[project.optional-dependencies]
+test = ["cryptography"]
+
 [project.scripts]
 crow = "crow_os.cli:main"
 
