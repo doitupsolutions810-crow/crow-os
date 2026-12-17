@@ -25,6 +25,7 @@ isolinux
 syslinux
 syslinux-common
 git
+cpio
 curl
 ca-certificates
 debian-archive-keyring
