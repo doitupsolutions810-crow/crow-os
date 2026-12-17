@@ -1,7 +1,7 @@
 [Unit]
 Description=AVRONE Agent Runtime
-After=network-online.target docker.service avroneos-ollama.service
-Wants=network-online.target avroneos-ollama.service
+After=network-online.target docker.service avroneos-ollama.service avroneos-model-pull.service
+Wants=network-online.target avroneos-ollama.service avroneos-model-pull.service
 Requires=docker.service
 
 [Service]
