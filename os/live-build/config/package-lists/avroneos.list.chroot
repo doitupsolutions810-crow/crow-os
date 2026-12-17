@@ -24,6 +24,7 @@ containerd
 git
 curl
 ca-certificates
+debian-archive-keyring
 jq
 less
 vim-tiny
