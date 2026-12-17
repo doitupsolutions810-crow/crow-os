@@ -1,0 +1,25 @@
+[Unit]
+Description=Crow-OS Kernel Home
+After=network-online.target avroneos-ollama.service
+Wants=network-online.target avroneos-ollama.service
+
+[Service]
+Type=simple
+User=avrone
+Group=avrone
+Environment=HOME=/home/avrone
+Environment=OLLAMA_HOST=http://127.0.0.1:11434
+Environment=CROW_OS_MODEL=qwen2.5:3b
+WorkingDirectory=/opt/avroneos/source/crow-os
+ExecStart=/opt/avroneos/venv/bin/crow --home /var/lib/avroneos/crow-kernel serve --port 8787
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/var/lib/avroneos /home/avrone
+
+[Install]
+WantedBy=multi-user.target
