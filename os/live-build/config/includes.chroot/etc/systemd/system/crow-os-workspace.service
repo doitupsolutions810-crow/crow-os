@@ -1,7 +1,7 @@
 [Unit]
 Description=Crow-OS Agent Workspace
-After=network-online.target avroneos-ollama.service
-Wants=network-online.target avroneos-ollama.service
+After=network-online.target avroneos-ollama.service avroneos-model-pull.service
+Wants=network-online.target avroneos-ollama.service avroneos-model-pull.service
 
 [Service]
 Type=simple
