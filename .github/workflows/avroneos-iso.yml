@@ -42,6 +42,7 @@ jobs:
           sh -n os/live-build/config/includes.chroot/usr/local/sbin/avroneos-pull-model
           test "$(grep '^DEBIAN_SUITE=' os/live-build/sources.lock | cut -d= -f2)" = "trixie"
           test "$(grep '^ARCHITECTURE=' os/live-build/sources.lock | cut -d= -f2)" = "amd64"
+          grep -Fq -- "--initsystem systemd" os/live-build/build-iso.sh
 
       - name: Build BIOS + UEFI hybrid image
         run: sudo sh os/live-build/build-iso.sh
