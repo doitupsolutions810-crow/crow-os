@@ -16,12 +16,12 @@ Use a Debian-derived Linux build host with root/sudo, internet access, and enoug
 
 On Debian 13:
 
-\`\`\`sh
+```sh
 sudo apt-get update
-sudo apt-get install -y live-build debootstrap xorriso squashfs-tools dosfstools mtools \\
+sudo apt-get install -y live-build debootstrap xorriso squashfs-tools dosfstools mtools \
   grub-efi-amd64-bin grub-pc-bin syslinux-common syslinux-utils isolinux git ca-certificates
 sudo sh os/live-build/build-iso.sh
-\`\`\`
+```
 
 The sources.lock file pins the Debian suite, architecture and exact AVRONE daemon commit. Crow-OS is built from the exact checked-out Git commit, including its Git metadata because the Workspace creates detached worktrees from that repository. The output includes a build manifest, SHA-256 checksum and El Torito report.
 
@@ -31,16 +31,16 @@ The GitHub Actions workflow builds the ISO on pull requests and manual dispatch,
 
 After downloading the ISO artifact, identify the USB device carefully:
 
-\`\`\`sh
+```sh
 lsblk -o NAME,SIZE,MODEL,TRAN,TYPE,MOUNTPOINTS
-\`\`\`
+```
 
 Write the ISO to the **whole USB device**, not a partition. Replace /dev/sdX only after verifying the device name:
 
-\`\`\`sh
+```sh
 sudo dd if=avroneos-debian-trixie-amd64.iso of=/dev/sdX bs=4M status=progress conv=fsync
 sync
-\`\`\`
+```
 
 This destroys all existing data on the selected device. Double-check the target before running dd.
 
@@ -52,9 +52,9 @@ The live system boots without a writable persistence partition, but its overlay 
 2. Set the partition label to **AVRONE_PERSIST**.
 3. Create a file at the root of that partition named persistence.conf with exactly this line:
 
-   \`\`\`text
+   ```text
    / union
-   \`\`\`
+   ```
 
 4. Reboot from the USB with persistence enabled (already included in this image's boot parameters).
 
@@ -78,20 +78,20 @@ The default AVRONE sandbox setting is AVRONE_ALLOW_NETWORK=false. It does not gr
 
 ## Verify after boot
 
-\`\`\`sh
+```sh
 systemctl --no-pager --full status avrone.service crow-os.service crow-os-workspace.service
 systemctl --no-pager --full status avroneos-ollama.service avroneos-model-pull.service
 curl -fsS http://127.0.0.1:8710/api/status
 curl -fsS http://127.0.0.1:8765/api/status
 curl -fsS http://127.0.0.1:8787/api/status
 sudo /opt/avroneos/venv/bin/crow --home /var/lib/avroneos/crow-kernel verify
-\`\`\`
+```
 
 If the first automatic model pull could not reach the network, reconnect and run:
 
-\`\`\`sh
+```sh
 sudo /usr/local/sbin/avroneos-pull-model qwen2.5:3b
-\`\`\`
+```
 
 ## Image limitations
 
