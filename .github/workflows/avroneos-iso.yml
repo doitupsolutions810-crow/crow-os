@@ -1,0 +1,82 @@
+name: AvroneOS live USB ISO
+
+on:
+  push:
+    branches:
+      - "feat/avroneos-usb-live-image-build"
+    paths:
+      - "os/live-build/**"
+      - "src/crow_os/**"
+      - "apps/crow_os_workspace/**"
+      - "pyproject.toml"
+      - ".github/workflows/avroneos-iso.yml"
+  pull_request:
+    paths:
+      - "os/live-build/**"
+      - "src/crow_os/**"
+      - "apps/crow_os_workspace/**"
+      - "pyproject.toml"
+      - ".github/workflows/avroneos-iso.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: avroneos-iso-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-iso:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout exact Crow-OS commit
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Debian Live build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y live-build debootstrap debian-archive-keyring xorriso squashfs-tools dosfstools mtools \
+            grub-efi-amd64-bin grub-pc-bin syslinux-common syslinux-utils isolinux git ca-certificates
+
+      - name: Validate shell scripts and image configuration
+        run: |
+          sh -n os/live-build/build-iso.sh
+          sh -n os/live-build/config/hooks/live/0500-install-avroneos.hook.chroot
+          sh -n os/live-build/config/includes.chroot/usr/local/sbin/avroneos-firstboot
+          sh -n os/live-build/config/includes.chroot/usr/local/sbin/avroneos-ollama
+          sh -n os/live-build/config/includes.chroot/usr/local/sbin/avroneos-pull-model
+          test "$(grep '^DEBIAN_SUITE=' os/live-build/sources.lock | cut -d= -f2)" = "trixie"
+          test "$(grep '^ARCHITECTURE=' os/live-build/sources.lock | cut -d= -f2)" = "amd64"
+          grep -Fq -- "--initsystem systemd" os/live-build/build-iso.sh
+          grep -qx "isolinux" os/live-build/config/package-lists/avroneos.list.chroot
+          grep -qx "syslinux" os/live-build/config/package-lists/avroneos.list.chroot
+          grep -qx "syslinux-common" os/live-build/config/package-lists/avroneos.list.chroot
+          grep -qx "cpio" os/live-build/config/package-lists/avroneos.list.chroot
+
+      - name: Build BIOS + UEFI hybrid image
+        run: sudo sh os/live-build/build-iso.sh
+
+      - name: Verify checksums and image metadata
+        run: |
+          cd dist
+          sha256sum --check avroneos-debian-trixie-amd64.iso.sha256
+          test -s avroneos-debian-trixie-amd64.iso.manifest.txt
+          grep -Eiq 'BIOS|platform.*0x00|System area.*MBR' avroneos-debian-trixie-amd64.iso.eltorito.txt
+          grep -Eiq 'UEFI|platform.*0xef' avroneos-debian-trixie-amd64.iso.eltorito.txt
+          file avroneos-debian-trixie-amd64.iso
+
+      - name: Upload AvroneOS ISO and provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: avroneos-debian-trixie-amd64
+          path: |
+            dist/avroneos-debian-trixie-amd64.iso
+            dist/avroneos-debian-trixie-amd64.iso.sha256
+            dist/avroneos-debian-trixie-amd64.iso.manifest.txt
+            dist/avroneos-debian-trixie-amd64.iso.eltorito.txt
+          if-no-files-found: error
+          retention-days: 14
