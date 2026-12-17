@@ -74,10 +74,9 @@ lb config \
   --mirror-bootstrap "http://deb.debian.org/debian" \
   --mirror-chroot "http://deb.debian.org/debian" \
   --mirror-binary "http://deb.debian.org/debian" \
-  --mirror-chroot-security "http://security.debian.org/debian-security" \
-  --mirror-binary-security "http://security.debian.org/debian-security" \
   --binary-images iso-hybrid \
   --archive-areas "main contrib non-free non-free-firmware" \
+  --security false \
   --bootappend-live "boot=live components persistence persistence-label=AVRONE_PERSIST" \
   --debian-installer false \
   --iso-application "AvroneOS" \
