@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+DONE=/var/lib/avroneos/firstboot.done
+if [ -f "$DONE" ]; then exit 0; fi
+id avrone >/dev/null 2>&1 || useradd --create-home --home-dir /home/avrone --shell /bin/bash avrone
+usermod --append --groups sudo,docker,netdev,avahi avrone
+exec </dev/tty1 >/dev/tty1 2>&1
+printf '\nAvroneOS first boot\n'
+printf 'Create a password for the local operator account "avrone".\n'
+printf 'This password protects desktop sign-in and sudo access.\n\n'
+passwd avrone
+install -d -o root -g root -m 0755 /var/lib/avroneos
+touch "$DONE"
+chmod 0600 "$DONE"
+printf '\nAvroneOS is ready. Sign in as "avrone" with the password you just created.\n'
+printf 'Avrone Chat :8710 | Crow Workspace :8765 | Crow Kernel :8787\n\n'
+sleep 3
