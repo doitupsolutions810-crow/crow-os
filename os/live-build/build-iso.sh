@@ -25,10 +25,10 @@ command -v xorriso >/dev/null 2>&1 || { echo "xorriso is required" >&2; exit 2; 
 # Correct the helper's stale lookup without disabling firmware discovery.
 LIVE_KERNEL_HELPER=/usr/lib/live/build/lb_chroot_linux-image
 if [ -f "$LIVE_KERNEL_HELPER" ]; then
-  if grep -Fq '\${LB_PARENT_MIRROR_CHROOT}/dists/\${LB_PARENT_DISTRIBUTION}/Contents-\${LB_ARCHITECTURES}.gz' "$LIVE_KERNEL_HELPER"; then
+  if grep -Fq '${LB_PARENT_MIRROR_CHROOT}/dists/${LB_PARENT_DISTRIBUTION}/Contents-${LB_ARCHITECTURES}.gz' "$LIVE_KERNEL_HELPER"; then
     sed -i \
-      -e 's|\${LB_PARENT_MIRROR_CHROOT}/dists/\${LB_PARENT_DISTRIBUTION}/Contents-|\${LB_PARENT_MIRROR_CHROOT}/dists/\${LB_PARENT_DISTRIBUTION}/main/Contents-|g' \
-      -e 's|\${LB_MIRROR_CHROOT}/dists/\${LB_DISTRIBUTION}/Contents-|\${LB_MIRROR_CHROOT}/dists/\${LB_DISTRIBUTION}/main/Contents-|g' \
+      -e 's|${LB_PARENT_MIRROR_CHROOT}/dists/${LB_PARENT_DISTRIBUTION}/Contents-|${LB_PARENT_MIRROR_CHROOT}/dists/${LB_PARENT_DISTRIBUTION}/main/Contents-|g' \
+      -e 's|${LB_MIRROR_CHROOT}/dists/${LB_DISTRIBUTION}/Contents-|${LB_MIRROR_CHROOT}/dists/${LB_DISTRIBUTION}/main/Contents-|g' \
       "$LIVE_KERNEL_HELPER"
   fi
 fi
