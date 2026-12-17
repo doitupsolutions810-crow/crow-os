@@ -21,6 +21,9 @@ fonts-dejavu-core
 fonts-noto-core
 docker.io
 containerd
+isolinux
+syslinux
+syslinux-common
 git
 curl
 ca-certificates
