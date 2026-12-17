@@ -39,6 +39,12 @@ test -s /root/isolinux/isolinux.bin
 test -s /root/isolinux/vesamenu.c32
 test ! -L /root/isolinux/isolinux.bin
 test ! -L /root/isolinux/vesamenu.c32
+# The Ubuntu-derived live-build syslinux helper unconditionally extracts
+# bootlogo even in Debian mode, although it only creates that archive in
+# Ubuntu mode. A valid empty newc CPIO archive keeps the Debian path safe.
+(cd /tmp && printf '' | cpio -o -H newc --quiet > /root/isolinux/bootlogo)
+test -s /root/isolinux/bootlogo
+
 
 python3 -m venv "$VENV"
 "$VENV/bin/python" -m pip install --no-cache-dir --upgrade pip setuptools wheel
