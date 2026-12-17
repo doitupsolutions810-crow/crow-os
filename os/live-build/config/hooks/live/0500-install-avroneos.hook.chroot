@@ -23,8 +23,22 @@ VESAMENU=$(find /usr/lib /usr/share -name vesamenu.c32 -print -quit)
   echo "Syslinux vesamenu.c32 package payload is missing" >&2
   exit 21
 }
-ln -sfn "$ISOLINUX_BIN" /root/isolinux/isolinux.bin
-ln -sfn "$VESAMENU" /root/isolinux/vesamenu.c32
+cp -L -- "$ISOLINUX_BIN" /root/isolinux/isolinux.bin
+cp -L -- "$VESAMENU" /root/isolinux/vesamenu.c32
+
+# Include the core BIOS modules needed by vesamenu and the default menu.
+for module in ldlinux.c32 libcom32.c32 libutil.c32 menu.c32 libmenu.c32; do
+  module_path=$(find /usr/lib/syslinux/modules/bios /usr/lib/syslinux /usr/lib/isolinux /usr/share/syslinux \
+    -name "$module" -type f -print -quit 2>/dev/null || true)
+  if [ -n "$module_path" ]; then
+    cp -L -- "$module_path" "/root/isolinux/$module"
+  fi
+done
+
+test -s /root/isolinux/isolinux.bin
+test -s /root/isolinux/vesamenu.c32
+test ! -L /root/isolinux/isolinux.bin
+test ! -L /root/isolinux/vesamenu.c32
 
 python3 -m venv "$VENV"
 "$VENV/bin/python" -m pip install --no-cache-dir --upgrade pip setuptools wheel
