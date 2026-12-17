@@ -33,10 +33,14 @@ install -d -o avrone -g avrone -m 0750 \
   /var/lib/avroneos/ollama
 
 install -d -o root -g avrone -m 0750 /etc/avroneos
-install -m 0640 -o root -g avrone "$ROOT/avrone.env" /etc/avroneos/avrone.env
+chown root:avrone /etc/avroneos/avrone.env
+chmod 0640 /etc/avroneos/avrone.env
+chmod 0755 /usr/local/sbin/avroneos-firstboot /usr/local/sbin/avroneos-ollama /usr/local/sbin/avroneos-pull-model
 chown -R avrone:avrone /var/lib/avroneos
-chown -R root:root "$ROOT/source"
-chmod -R a+rX "$ROOT/source"
+ chown -R avrone:avrone "$CROW_SOURCE"
+ chmod -R u+rwX,go+rX "$CROW_SOURCE"
+ chown -R root:root "$AVRONE_SOURCE"
+ chmod -R a+rX "$AVRONE_SOURCE"
 
 # First boot asks the operator to create a local login password.
 install -d /etc/systemd/system/multi-user.target.wants
