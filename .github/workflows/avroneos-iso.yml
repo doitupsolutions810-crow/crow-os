@@ -30,7 +30,7 @@ jobs:
       - name: Install Debian Live build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y live-build debootstrap xorriso squashfs-tools dosfstools mtools \
+          sudo apt-get install -y live-build debootstrap debian-archive-keyring xorriso squashfs-tools dosfstools mtools \
             grub-efi-amd64-bin grub-pc-bin syslinux-common syslinux-utils isolinux git ca-certificates
 
       - name: Validate shell scripts and image configuration
