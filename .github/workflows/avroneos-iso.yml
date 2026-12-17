@@ -46,7 +46,6 @@ jobs:
         run: |
           sh -n os/live-build/build-iso.sh
           sh -n os/live-build/config/hooks/live/0500-install-avroneos.hook.chroot
-          sh -n os/live-build/config/hooks/binary/0100-prepare-isolinux.hook.binary
           sh -n os/live-build/config/includes.chroot/usr/local/sbin/avroneos-firstboot
           sh -n os/live-build/config/includes.chroot/usr/local/sbin/avroneos-ollama
           sh -n os/live-build/config/includes.chroot/usr/local/sbin/avroneos-pull-model
