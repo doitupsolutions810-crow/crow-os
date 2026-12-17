@@ -1,5 +1,5 @@
 DEBIAN_SUITE=trixie
 ARCHITECTURE=amd64
 AVRONE_DAEMON_REPOSITORY=https://github.com/doitupsolutions810-crow/avrone-daemon.git
-AVRONE_DAEMON_REF=afba97118cc5bf3d05833821fba482377caae4f2
+AVRONE_DAEMON_REF=7b2514c17f5e93ae5df24cab88f1e860dfa2ddbd
 DEFAULT_OLLAMA_MODEL=qwen2.5:3b
