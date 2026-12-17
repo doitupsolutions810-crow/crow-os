@@ -28,8 +28,10 @@ CONFIG_DIR="$BUILD_DIR/config"
 rm -rf -- "$SOURCE_DIR" "$CONFIG_DIR"
 mkdir -p "$SOURCE_DIR/crow-os" "$SOURCE_DIR/avrone-daemon"
 
-git -C "$REPO_ROOT" archive "$CROW_REF" | tar -x -C "$SOURCE_DIR/crow-os"
+git clone --no-checkout "$REPO_ROOT" "$SOURCE_DIR/crow-os"
+git -C "$SOURCE_DIR/crow-os" checkout --detach "$CROW_REF"
 
+rm -rf -- "$BUILD_DIR/daemon-fetch"
 git clone --filter=blob:none --no-checkout "$AVRONE_DAEMON_REPOSITORY" "$BUILD_DIR/daemon-fetch"
 git -C "$BUILD_DIR/daemon-fetch" fetch --depth=1 origin "$AVRONE_DAEMON_REF"
 git -C "$BUILD_DIR/daemon-fetch" checkout --detach FETCH_HEAD
