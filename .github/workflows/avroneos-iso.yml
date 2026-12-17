@@ -43,6 +43,9 @@ jobs:
           test "$(grep '^DEBIAN_SUITE=' os/live-build/sources.lock | cut -d= -f2)" = "trixie"
           test "$(grep '^ARCHITECTURE=' os/live-build/sources.lock | cut -d= -f2)" = "amd64"
           grep -Fq -- "--initsystem systemd" os/live-build/build-iso.sh
+          grep -qx "isolinux" os/live-build/config/package-lists/avroneos.list.chroot
+          grep -qx "syslinux" os/live-build/config/package-lists/avroneos.list.chroot
+          grep -qx "syslinux-common" os/live-build/config/package-lists/avroneos.list.chroot
 
       - name: Build BIOS + UEFI hybrid image
         run: sudo sh os/live-build/build-iso.sh
