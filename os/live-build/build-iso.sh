@@ -105,6 +105,23 @@ lb config \
   --apt-recommends true \
   --memtest none
 
+# The Ubuntu-packaged Debian live-build helper expects these legacy files on
+# the BUILD HOST (not only inside the chroot). Debian/Ubuntu install them under
+# /usr/lib, so create the expected compatibility links before binary assembly.
+install -d /root/isolinux
+HOST_ISOLINUX_BIN=$(find /usr/lib /usr/share -name isolinux.bin -print -quit)
+HOST_VESAMENU=$(find /usr/lib /usr/share -name vesamenu.c32 -print -quit)
+[ -n "$HOST_ISOLINUX_BIN" ] && [ -s "$HOST_ISOLINUX_BIN" ] || {
+  echo "host Syslinux isolinux.bin package payload is missing" >&2
+  exit 9
+}
+[ -n "$HOST_VESAMENU" ] && [ -s "$HOST_VESAMENU" ] || {
+  echo "host Syslinux vesamenu.c32 package payload is missing" >&2
+  exit 10
+}
+ln -sfn "$HOST_ISOLINUX_BIN" /root/isolinux/isolinux.bin
+ln -sfn "$HOST_VESAMENU" /root/isolinux/vesamenu.c32
+
 lb build
 
 ISO=$(find "$BUILD_DIR" -maxdepth 1 -type f -name "*.hybrid.iso" -print -quit)
