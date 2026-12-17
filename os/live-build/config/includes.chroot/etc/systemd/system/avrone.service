@@ -1,0 +1,27 @@
+[Unit]
+Description=AVRONE Agent Runtime
+After=network-online.target docker.service avroneos-ollama.service
+Wants=network-online.target avroneos-ollama.service
+Requires=docker.service
+
+[Service]
+Type=simple
+User=avrone
+Group=avrone
+SupplementaryGroups=docker
+EnvironmentFile=-/etc/avroneos/avrone.env
+Environment=HOME=/home/avrone
+WorkingDirectory=/opt/avroneos/source/avrone-daemon
+ExecStart=/opt/avroneos/venv/bin/avrone
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/var/lib/avroneos /home/avrone
+TimeoutStartSec=180
+
+[Install]
+WantedBy=multi-user.target
