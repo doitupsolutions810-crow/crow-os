@@ -105,6 +105,18 @@ lb config \
   --apt-recommends true \
   --memtest none
 
+LIVE_PACKAGES="$BUILD_DIR/config/package-lists/live.list.chroot"
+grep -qx "live-config-systemd" "$LIVE_PACKAGES" || {
+  echo "live-build did not select live-config-systemd" >&2
+  cat "$LIVE_PACKAGES"
+  exit 7
+}
+if grep -qx "live-config-sysvinit" "$LIVE_PACKAGES"; then
+  echo "live-build selected conflicting live-config-sysvinit" >&2
+  cat "$LIVE_PACKAGES"
+  exit 8
+fi
+
 lb build
 
 ISO=$(find "$BUILD_DIR" -maxdepth 1 -type f -name "*.hybrid.iso" -print -quit)
