@@ -74,6 +74,10 @@ The desktop session opens these local services:
 
 Ollama is started in a local Docker container, bound only to 127.0.0.1:11434. On first networked boot the model service downloads qwen2.5:3b. This model and the Ollama container image are **not embedded** in the ISO, so initial inference requires an internet connection and additional disk space. On a machine without network access, the services can start but LLM inference remains unavailable until a model is imported.
 
+### Voice mode
+
+Avrone Chat includes microphone input and spoken replies. With the bundled Firefox ESR, microphone transcription uses Firefox's Web Speech API implementation, which runs on-device. On first use, Firefox asks permission to use the microphone and may prompt to download its speech model; the English model is approximately 140 MB. After it is installed, speech recognition can run locally without sending audio to an external transcription service. The microphone permission and the speech-recognition model setting are separate controls in Firefox. Spoken replies use browser speech synthesis by default; ElevenLabs TTS is optional and requires an API key plus a configured voice ID in `/etc/avroneos/avrone.env`.
+
 The default AVRONE sandbox setting is AVRONE_ALLOW_NETWORK=false. It does not grant agents unrestricted outbound network access. The browser and desktop itself still use the machine's normal NetworkManager connection.
 
 ## Verify after boot
