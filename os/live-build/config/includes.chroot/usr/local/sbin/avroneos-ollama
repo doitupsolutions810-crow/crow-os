@@ -3,7 +3,7 @@ set -eu
 NAME=avroneos-ollama
 DATA=/var/lib/avroneos/ollama
 IMAGE=ollama/ollama:latest
-case "\${1:-start}" in
+case "${1:-start}" in
   start)
     install -d -o root -g root -m 0750 "$DATA"
     if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then docker pull "$IMAGE"; fi
