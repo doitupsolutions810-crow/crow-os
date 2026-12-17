@@ -68,8 +68,14 @@ install -m 0644 "$BUILD_DIR/BUILD-MANIFEST.txt" "$CONFIG_DIR/includes.chroot/BUI
 
 cd "$BUILD_DIR"
 lb config \
+  --mode debian \
   --distribution "$DEBIAN_SUITE" \
   --architectures "$ARCHITECTURE" \
+  --mirror-bootstrap "http://deb.debian.org/debian" \
+  --mirror-chroot "http://deb.debian.org/debian" \
+  --mirror-binary "http://deb.debian.org/debian" \
+  --mirror-chroot-security "http://security.debian.org/debian-security" \
+  --mirror-binary-security "http://security.debian.org/debian-security" \
   --binary-images iso-hybrid \
   --archive-areas "main contrib non-free non-free-firmware" \
   --bootappend-live "boot=live components persistence persistence-label=AVRONE_PERSIST" \
