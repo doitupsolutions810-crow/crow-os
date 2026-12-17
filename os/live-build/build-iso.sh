@@ -30,6 +30,10 @@ if [ -f "$LIVE_KERNEL_HELPER" ]; then
       -e 's|${LB_PARENT_MIRROR_CHROOT}/dists/${LB_PARENT_DISTRIBUTION}/Contents-|${LB_PARENT_MIRROR_CHROOT}/dists/${LB_PARENT_DISTRIBUTION}/main/Contents-|g' \
       -e 's|${LB_MIRROR_CHROOT}/dists/${LB_DISTRIBUTION}/Contents-|${LB_MIRROR_CHROOT}/dists/${LB_DISTRIBUTION}/main/Contents-|g' \
       "$LIVE_KERNEL_HELPER"
+    if grep -Fq '${LB_PARENT_MIRROR_CHROOT}/dists/${LB_PARENT_DISTRIBUTION}/Contents-${LB_ARCHITECTURES}.gz' "$LIVE_KERNEL_HELPER"; then
+      echo "live-build firmware Contents index compatibility patch did not apply" >&2
+      exit 3
+    fi
   fi
 fi
 
