@@ -26,7 +26,7 @@ ARTIFACT_DIR=$(realpath "$ARTIFACT_DIR")
 SOURCE_DIR="$BUILD_DIR/source"
 CONFIG_DIR="$BUILD_DIR/config"
 rm -rf -- "$SOURCE_DIR" "$CONFIG_DIR"
-mkdir -p "$SOURCE_DIR/crow-os" "$SOURCE_DIR/avrone-daemon"
+mkdir -p "$SOURCE_DIR"
 
 git clone --no-checkout "$REPO_ROOT" "$SOURCE_DIR/crow-os"
 git -C "$SOURCE_DIR/crow-os" checkout --detach "$CROW_REF"
@@ -40,6 +40,7 @@ DAEMON_ACTUAL=$(git -C "$BUILD_DIR/daemon-fetch" rev-parse HEAD)
   echo "daemon source pin mismatch: expected $AVRONE_DAEMON_REF got $DAEMON_ACTUAL" >&2
   exit 3
 }
+mkdir -p "$SOURCE_DIR/avrone-daemon"
 git -C "$BUILD_DIR/daemon-fetch" archive "$DAEMON_ACTUAL" | tar -x -C "$SOURCE_DIR/avrone-daemon"
 
 cat > "$BUILD_DIR/BUILD-MANIFEST.txt" <<EOF
@@ -70,7 +71,7 @@ lb config \
   --architectures "$ARCHITECTURE" \
   --binary-images iso-hybrid \
   --archive-areas "main contrib non-free non-free-firmware" \
-  --bootappend-live "boot=live components username=avrone persistence persistence-label=AVRONE_PERSIST" \
+  --bootappend-live "boot=live components persistence persistence-label=AVRONE_PERSIST" \
   --debian-installer false \
   --iso-application "AvroneOS" \
   --iso-publisher "DoItUp Solutions" \
