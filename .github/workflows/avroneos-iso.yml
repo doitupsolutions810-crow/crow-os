@@ -1,6 +1,15 @@
 name: AvroneOS live USB ISO
 
 on:
+  push:
+    branches:
+      - "feat/avroneos-usb-live-image-build"
+    paths:
+      - "os/live-build/**"
+      - "src/crow_os/**"
+      - "apps/crow_os_workspace/**"
+      - "pyproject.toml"
+      - ".github/workflows/avroneos-iso.yml"
   pull_request:
     paths:
       - "os/live-build/**"
