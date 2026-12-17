@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+MODEL="\${1:-qwen2.5:3b}"
+case "$MODEL" in
+  *[!A-Za-z0-9:._/-]*|"") echo "invalid model name" >&2; exit 2 ;;
+esac
+for attempt in $(seq 1 60); do
+  if docker exec avroneos-ollama ollama list >/dev/null 2>&1; then
+    docker exec avroneos-ollama ollama pull "$MODEL"
+    echo "AvroneOS model ready: $MODEL"
+    exit 0
+  fi
+  sleep 5
+done
+echo "Ollama is not ready. Connect to the network, then run: sudo /usr/local/sbin/avroneos-pull-model $MODEL" >&2
+exit 1
