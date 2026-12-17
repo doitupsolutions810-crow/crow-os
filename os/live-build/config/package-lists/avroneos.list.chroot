@@ -5,8 +5,8 @@ systemd
 systemd-sysv
 dbus
 dbus-x11
-policykit-1
 polkitd
+pkexec
 network-manager
 network-manager-gnome
 avahi-daemon
