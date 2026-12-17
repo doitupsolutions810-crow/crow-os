@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-MODEL="\${1:-qwen2.5:3b}"
+MODEL="${1:-qwen2.5:3b}"
 case "$MODEL" in
   *[!A-Za-z0-9:._/-]*|"") echo "invalid model name" >&2; exit 2 ;;
 esac
