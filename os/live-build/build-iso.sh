@@ -4,8 +4,8 @@ set -eu
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 REPO_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)
 LOCK="$SCRIPT_DIR/sources.lock"
-BUILD_DIR=\${BUILD_DIR:-"$REPO_ROOT/.build/avroneos-live"}
-ARTIFACT_DIR=\${ARTIFACT_DIR:-"$REPO_ROOT/dist"}
+BUILD_DIR=${BUILD_DIR:-"$REPO_ROOT/.build/avroneos-live"}
+ARTIFACT_DIR=${ARTIFACT_DIR:-"$REPO_ROOT/dist"}
 CROW_REF=$(git -C "$REPO_ROOT" rev-parse HEAD)
 CROW_BRANCH=$(git -C "$REPO_ROOT" branch --show-current 2>/dev/null || true)
 
@@ -30,6 +30,7 @@ mkdir -p "$SOURCE_DIR"
 
 git clone --no-checkout "$REPO_ROOT" "$SOURCE_DIR/crow-os"
 git -C "$SOURCE_DIR/crow-os" checkout --detach "$CROW_REF"
+git -C "$SOURCE_DIR/crow-os" remote set-url origin https://github.com/doitupsolutions810-crow/crow-os.git
 
 rm -rf -- "$BUILD_DIR/daemon-fetch"
 git clone --filter=blob:none --no-checkout "$AVRONE_DAEMON_REPOSITORY" "$BUILD_DIR/daemon-fetch"
