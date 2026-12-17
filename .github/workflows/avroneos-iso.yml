@@ -55,6 +55,7 @@ jobs:
           grep -qx "isolinux" os/live-build/config/package-lists/avroneos.list.chroot
           grep -qx "syslinux" os/live-build/config/package-lists/avroneos.list.chroot
           grep -qx "syslinux-common" os/live-build/config/package-lists/avroneos.list.chroot
+          grep -qx "cpio" os/live-build/config/package-lists/avroneos.list.chroot
 
       - name: Build BIOS + UEFI hybrid image
         run: sudo sh os/live-build/build-iso.sh
