@@ -77,7 +77,6 @@ lb config \
   --iso-application "AvroneOS" \
   --iso-publisher "DoItUp Solutions" \
   --iso-volume "AVRONEOS" \
-  --bootloaders "grub-efi syslinux" \
   --firmware-chroot true \
   --firmware-binary true \
   --apt-recommends true \
