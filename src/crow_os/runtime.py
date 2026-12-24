@@ -172,6 +172,100 @@ class Kernel:
             self._persist_artifact(job["job_id"])
         return job
 
+    def run_avrone(self, objective: str, mode: str = "squad",
+                   job_id: str | None = None, client=None) -> dict[str, Any]:
+        """Execute AVRONE only after Crow OS capability authorization.
+
+        The remote result is treated as untrusted output. Crow OS records a
+        signed dispatch receipt and remote run id, then advances its own
+        role-checked workflow only after verifying the local ledger.
+        """
+        from .avrone_runtime import AvroneClient
+
+        if not isinstance(objective, str) or not objective.strip():
+            raise ValueError("objective must be a non-empty string")
+        if len(objective) > 10_000:
+            raise ValueError("objective too long (max 10000 characters)")
+        if mode not in ("squad", "deep"):
+            raise ValueError("AVRONE mode must be squad or deep")
+        if job_id is None:
+            job_id = self.workflow.create_job(
+                objective, chain=["avrone", "governance"])
+        else:
+            job = self.workflow.get(job_id)
+            if (job.get("chain") != ["avrone", "governance"]
+                    or job.get("status") != "running"
+                    or job.get("step") != 0):
+                raise KernelError("AVRONE run requires a fresh [avrone, governance] job")
+
+        # Mint a single-use, short-lived capability. No outbound request is
+        # attempted unless the broker accepts this exact resource right.
+        try:
+            cap = self.broker.issue(
+                "crow-os/kernel",
+                [{"method": "EXECUTE", "resource": "runtimes.avrone"}],
+                ttl_seconds=900, rate_limit=1)
+            authorization = self.broker.authorize(
+                cap, "EXECUTE", "runtimes.avrone")
+            self.ledger.append("crow-os/kernel", "runtime.dispatch.authorized", {
+                "job_id": job_id, "runtime": "avrone", "mode": mode,
+                "capability": authorization.get("capability"),
+            })
+        except Exception as exc:  # fail closed before the network boundary
+            self.ledger.append("crow-os/kernel", "runtime.dispatch.denied", {
+                "job_id": job_id, "runtime": "avrone",
+                "error_type": type(exc).__name__,
+            })
+            self.workflow.report(
+                job_id, "avrone", False,
+                f"AVRONE dispatch denied by Crow capability broker ({type(exc).__name__})")
+            return self.workflow.get(job_id)
+
+        try:
+            runtime = client if client is not None else AvroneClient()
+            result = runtime.chat(objective, mode)
+            remote_run_id = result["run_id"]
+            answer = result["answer"]
+            if (not isinstance(remote_run_id, str) or not remote_run_id.strip()
+                    or len(remote_run_id) > 256
+                    or not isinstance(answer, str) or not answer.strip()
+                    or len(answer) > 500_000):
+                raise ValueError("AVRONE returned an invalid or oversized result")
+        except Exception as exc:  # noqa: BLE001 - remote execution is untrusted
+            self.ledger.append("crow-os/kernel", "runtime.dispatch.failed", {
+                "job_id": job_id, "runtime": "avrone", "mode": mode,
+                "error_type": type(exc).__name__,
+            })
+            self.workflow.report(
+                job_id, "avrone", False,
+                f"AVRONE execution failed ({type(exc).__name__})")
+            return self.workflow.get(job_id)
+
+        digest = hashlib.sha256(answer.encode("utf-8")).hexdigest()
+        self.outputs[job_id] = {
+            "plan": f"AVRONE {mode} dispatch authorized by Crow OS",
+            "artifact": answer,
+            "remote_run_id": remote_run_id,
+            "runtime": "avrone",
+        }
+        self.ledger.append("crow-os/kernel", "runtime.dispatch.completed", {
+            "job_id": job_id, "runtime": "avrone", "mode": mode,
+            "remote_run_id": remote_run_id,
+            "answer_sha256": digest, "answer_chars": len(answer),
+        })
+        self.workflow.report(
+            job_id, "avrone", True,
+            f"AVRONE run {remote_run_id}; answer sha256={digest}")
+        verdict = self.ledger.verify()
+        self.workflow.report(
+            job_id, "governance", bool(verdict["ok"]),
+            f"ledger signature/hash verification ok={verdict['ok']}; "
+            f"entries={verdict['entries']}")
+        job = self.workflow.get(job_id)
+        if job["status"] == "completed":
+            self._persist_artifact(job_id)
+        return self.workflow.get(job_id)
+
     MAX_SPAWN_DEPTH = 2
 
     def spawn_subagent(self, parent_job_id: str, agent_id: str,
