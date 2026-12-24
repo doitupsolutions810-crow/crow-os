@@ -79,7 +79,7 @@ def t4():
         return True, "loopback refused under default guard"
 
 def t5():
-    h = _GuardedRedirectHandler(allow_private=False)
+    h = _GuardedRedirectHandler(allow_private=False, pins={})
     class R: pass
     try:
         h.redirect_request(R(), None, 302, "Found", {}, "http://127.0.0.1:9/secret")
