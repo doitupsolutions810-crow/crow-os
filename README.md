@@ -84,3 +84,5 @@ PYTHONPATH=src python3 -m unittest discover -s tests -v
 Status: v0.2 — kernel + Ollama worker behind the capability gate. Deliberately small — the kernel proves the trust
 invariants first; LLM agents, fleet dispatch and federation plug in
 behind the same capability and ledger contracts.
+
+Integration status (2026-12-24): Crow OS workspace hardening PR #10 has been merged into `main`. This AVRONE adapter branch now targets `main`; its pull-request checks validate the integration against that production base.
