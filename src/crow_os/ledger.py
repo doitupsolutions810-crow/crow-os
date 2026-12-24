@@ -94,13 +94,22 @@ class Ledger:
 
     def verify(self) -> dict[str, Any]:
         """Return {ok, entries, errors}. Never raises for bad data."""
-        if not self.path.exists():
-            return {"ok": False, "entries": 0,
-                    "errors": [f"ledger missing: {self.path}"]}
+        # Verification is a read operation over the complete ledger
+        # snapshot. It must share the same in-process lock and POSIX
+        # advisory lock as append(); otherwise governance can read while
+        # another worker is writing an entry and falsely reject a healthy
+        # ledger during parallel fleet execution.
+        with self._lock:
+            if not self.path.exists():
+                return {"ok": False, "entries": 0,
+                        "errors": [f"ledger missing: {self.path}"]}
+            with self.path.open("r") as f:
+                fcntl.flock(f, fcntl.LOCK_SH)
+                snapshot = f.read()
         errors: list[str] = []
         entries: list[dict[str, Any]] = []
         prev_digest = None
-        for i, line in enumerate(self.path.read_text().splitlines()):
+        for i, line in enumerate(snapshot.splitlines()):
             if not line.strip():
                 continue
             try:
