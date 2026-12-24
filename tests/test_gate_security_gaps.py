@@ -129,6 +129,29 @@ class Gap014AtomicUsageTests(unittest.TestCase):
         self.assertEqual(results["ok"], 5, results)
         self.assertEqual(results["refused"], 11, results)
 
+    def test_authorize_rejects_capability_from_independent_broker(self):
+        d1, d2 = tempfile.mkdtemp(), tempfile.mkdtemp()
+        b1 = Broker(SECRET, state_path=Path(d1) / "broker_state.json")
+        cap = b1.issue("agent", RIGHTS, rate_limit=1)
+        # A second broker has the same signing secret but no shared lineage
+        # state. It must refuse the capability, not crash while parsing an
+        # empty lock file or silently grant a fresh rate-limit budget.
+        b2 = Broker(SECRET, state_path=Path(d2) / "broker_state.json")
+        with self.assertRaisesRegex(CapabilityError, "unknown capability lineage"):
+            b2.authorize(cap, "GET", "/data/x")
+
+    def test_stale_broker_observes_revocation_before_next_authorization(self):
+        d = tempfile.mkdtemp()
+        state_path = Path(d) / "broker_state.json"
+        issuer = Broker(SECRET, state_path=state_path)
+        cap = issuer.issue("agent", RIGHTS, rate_limit=5)
+        consumer = Broker(SECRET, state_path=state_path)
+        issuer.revoke(cap["id"])
+        # consumer's in-memory cache is stale; authorize must reload and
+        # check revocation while holding the same inter-process lock.
+        with self.assertRaisesRegex(CapabilityError, "revoked"):
+            consumer.authorize(cap, "GET", "/data/x")
+
     def test_file_backed_consumption_is_shared_between_brokers(self):
         d = tempfile.mkdtemp()
         state_path = Path(d) / "broker_state.json"
