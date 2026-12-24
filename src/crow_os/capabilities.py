@@ -267,12 +267,6 @@ class Broker:
             if self._state_path is not None and self._state_path.exists():
                 self._apply_state(self._read_state_file())
             root = cap["root"]
-            # A valid signature alone is not enough: this broker must know
-            # the capability's lineage. Brokers with a shared state file
-            # reload the same issuance record above; independent brokers
-            # cannot replay a same-key capability with a fresh rate budget.
-            if self._lineage.get(cap["id"]) != root:
-                raise CapabilityError("unknown capability lineage (foreign broker)")
             # Re-check revocation after reloading persisted state while the
             # shared lock is held. Otherwise a stale broker could authorize
             # one more use after another process revokes the capability.
