@@ -73,7 +73,11 @@ def _cross_process_lock(path: Path | None):
         yield
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a+") as fh:
+    # Keep the advisory lock separate from the signed state file. Opening
+    # the state path in a+ creates an empty file; a fresh broker could then
+    # mistake that lock file for persisted JSON and crash during authorize().
+    lock_path = path.with_name(path.name + ".lock")
+    with open(lock_path, "a+") as fh:
         _fcntl.flock(fh.fileno(), _fcntl.LOCK_EX)
         try:
             yield
