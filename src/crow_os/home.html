@@ -296,7 +296,7 @@
 "use strict";
 const $=s=>document.querySelector(s);
 const ROLES=["debugger","coder","tester","governance"];
-const ROLE_ICON={debugger:"🧭",coder:"🛠️",tester:"🧪",governance:"🛂"};
+const ROLE_ICON={debugger:"🧭",coder:"🛠️",tester:"🧪",avrone:"🐦‍⬛",governance:"🛂"};
 let LIVE=false, selectedJob=null, ollama={reachable:false,installed:[],active:""};
 const jobs=new Map();
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -335,6 +335,11 @@ function buildModelOptions(){
     const o=el("option",null,LIVE?"Demo runtime (Ollama offline)":"Demo feed"); o.value="demo"; sel.append(o);
     $("#modehint").textContent=LIVE?"backend: demo runtime":"backend: browser demo";
   }
+  if(LIVE){
+    for(const mode of ["squad","deep"]){
+      const o=el("option",null,"AVRONE · "+mode); o.value="avrone:"+mode; sel.append(o);
+    }
+  }
 }
 
 /* ── operations rail ── */
@@ -346,7 +351,8 @@ function renderRail(){
   for(const {job} of arr){
     const d=el("div","chat"+(job.job_id===selectedJob?" sel":""));
     const t=el("div","t",job.objective); d.append(t);
-    const s=el("div","s"); s.append(document.createTextNode("step "+(job.step+1)+"/4 · "));
+    const total=Array.isArray(job.chain)&&job.chain.length?job.chain.length:ROLES.length;
+    const s=el("div","s"); s.append(document.createTextNode("step "+(job.step+1)+"/"+total+" · "));
     s.append(el("span","chip "+job.status,job.status)); d.append(s);
     d.addEventListener("click",()=>selectJob(job.job_id,true));
     list.append(d);
@@ -373,7 +379,8 @@ function addThinkCard(job){
   const card=el("div","think open");
   const head=el("button");
   head.append(el("span","car","▶"));
-  head.append(el("span","ttl","🐦‍⬛ Squad — "+job.objective));
+  const runtimeTitle=job.chain&&job.chain[0]==="avrone"?"AVRONE":"Crow OS";
+  head.append(el("span","ttl","🐦‍⬛ "+runtimeTitle+" — "+job.objective));
   const sub=el("span","sub"); sub.innerHTML='thinking<span class="dots"><i></i><i></i><i></i></span>';
   head.append(sub); card.append(head);
   const body=el("div","body"); card.append(body);
@@ -386,7 +393,7 @@ function renderStep(rec,role,state,note){
   let row=rec.stepRows[role];
   if(!row){
     row=el("div","step");
-    row.append(el("span",null,ROLE_ICON[role]));
+    row.append(el("span",null,ROLE_ICON[role]||"🤖"));
     row.append(el("span","role",role));
     row.note=el("span","note",""); row.append(row.note);
     row.st=el("span","st"); row.append(row.st);
@@ -402,19 +409,23 @@ function finishCard(rec,job,text){
   const b=el("div","bubble",text); m.append(b); $("#msgcol").append(m); scrollChat();
 }
 function applyEntry(rec,e){
-  if(e.kind==="job.created"){renderStep(rec,"debugger","run","planning the objective…");}
-  else{
+  const chain=Array.isArray(rec.job.chain)&&rec.job.chain.length?rec.job.chain:ROLES;
+  if(e.kind==="job.created"){
+    const first=chain[0]||"debugger";
+    renderStep(rec,first,"run",first==="avrone"?"dispatching through the Crow capability gate…":"starting governed run…");
+  }else{
     const role=e.raw.role;
     renderStep(rec,role,e.kind==="job.step"?"ok":"bad",e.raw.note||"");
-    const idx=ROLES.indexOf(role);
-    if(idx>=0&&idx<3&&rec.job.status==="running")renderStep(rec,ROLES[idx+1],"run","");
+    const idx=chain.indexOf(role);
+    if(idx>=0&&idx<chain.length-1&&rec.job.status==="running")renderStep(rec,chain[idx+1],"run","");
   }
 }
 
 /* ── live run: SSE first, polling fallback ── */
-async function runLive(objective,mode,model){
+async function runLive(objective,mode,model,avroneMode="squad"){
   const payload={objective,mode,model,tools:(typeof settings==="undefined"||settings.tools!==false)};
-  if(typeof selectedAgent!=="undefined"&&selectedAgent) payload.agent=selectedAgent;
+  if(mode==="avrone") payload.avrone_mode=avroneMode;
+  else if(typeof selectedAgent!=="undefined"&&selectedAgent) payload.agent=selectedAgent;
   const r=await fetch("/api/run",{method:"POST",headers:{"Content-Type":"application/json"},
     body:JSON.stringify(payload)});
   const data=await r.json(); if(!r.ok)throw new Error(data.error||"run failed");
@@ -425,8 +436,9 @@ async function runLive(objective,mode,model){
     let settled=false;
     const finish=jd=>{if(settled)return;settled=true;
       rec.job=jd.job; rec.outputs=jd.outputs; selectJob(job.job_id,false);
+      const total=Array.isArray(jd.job.chain)&&jd.job.chain.length?jd.job.chain.length:ROLES.length;
       finishCard(rec,jd.job, jd.job.status==="completed"
-        ? "Done. All four steps passed and governance verified the signed ledger. Open the Build panel for the plan and artifact."
+        ? "Done. All "+total+" governed role steps passed and the signed ledger was checked. Open the Build panel for the artifact."
         : "The run failed closed: "+(jd.job.error||"a step reported failure")+". The ledger shows exactly where it stopped.");
       refreshStatus(); refreshLedger(); resolve();};
     // SSE stream
@@ -712,8 +724,10 @@ $("#composer").addEventListener("submit",async e=>{
   $("#objective").value=""; addUserMsg(objective);
   const sel=$("#modelsel").value||"demo";
   const agentId=typeof selectedAgent!=="undefined"?selectedAgent:null;
-  const [mode,model]= sel.startsWith("llm:") ? ["llm",sel.slice(4)] : ["demo",null];
-  try{ if(LIVE) await runLive(objective,mode,model); else await runDemo(objective); }
+  let mode="demo",model=null,avroneMode="squad";
+  if(sel.startsWith("llm:")){mode="llm";model=sel.slice(4);}
+  else if(sel.startsWith("avrone:")){mode="avrone";avroneMode=sel.slice(7)||"squad";}
+  try{ if(LIVE) await runLive(objective,mode,model,avroneMode); else await runDemo(objective); }
   catch(err){ const m=el("div","msg"); m.append(el("div","who","🐦‍⬛")); m.append(el("div","bubble","Run failed: "+err.message)); $("#msgcol").append(m); }
 });
 $("#objective").addEventListener("keydown",e=>{ if(e.key==="Enter"&&!e.shiftKey){e.preventDefault(); $("#composer").requestSubmit();} });
