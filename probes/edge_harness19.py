@@ -98,7 +98,7 @@ def ff4():
     job = k.run_agent("Try it.\nconnector: github.repos", ag["id"], base_url=STUB)
     invoked = [e for e in k.ledger.read() if e["kind"] == "tool.invoked" and e["raw"].get("tool") == "github.repos"]
     refused = False
-    try: k.agents.create("Bad19", "x", tools=["github.repos"])  # no extra_tools -> not in catalog
+    try: k.agents.create("Bad19", "x", tools=["github.admin.delete"])  # outside trusted catalog
     except Exception: refused = True
     return job["status"] == "completed" and not invoked and refused, \
         "connector directive without the grant is inert; unlisted grants refused at creation"

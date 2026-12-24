@@ -73,7 +73,11 @@ def _cross_process_lock(path: Path | None):
         yield
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a+") as fh:
+    # Keep the advisory lock separate from the signed state file. Opening
+    # the state path in a+ creates an empty file; a fresh broker could then
+    # mistake that lock file for persisted JSON and crash during authorize().
+    lock_path = path.with_name(path.name + ".lock")
+    with open(lock_path, "a+") as fh:
         _fcntl.flock(fh.fileno(), _fcntl.LOCK_EX)
         try:
             yield
@@ -250,8 +254,6 @@ class Broker:
             raise CapabilityError("malformed capability: missing expires")
         if time.time() > expires:
             raise CapabilityError("expired")
-        if self._lineage_revoked(cap):
-            raise CapabilityError("revoked (lineage)")
         self._check_right(cap, method, resource)
         limit = cap.get("rate_limit")
         if not isinstance(limit, int) or limit <= 0:
@@ -265,6 +267,11 @@ class Broker:
             if self._state_path is not None and self._state_path.exists():
                 self._apply_state(self._read_state_file())
             root = cap["root"]
+            # Re-check revocation after reloading persisted state while the
+            # shared lock is held. Otherwise a stale broker could authorize
+            # one more use after another process revokes the capability.
+            if self._lineage_revoked(cap):
+                raise CapabilityError("revoked (lineage)")
             if self._usage.get(root, 0) >= self._root_limits.get(root, limit):
                 raise CapabilityError("rate limit (lineage)")
             self._usage[root] = self._usage.get(root, 0) + 1

@@ -34,6 +34,42 @@ inverts that priority order:
   capability-gated LLM worker (v0.2)
 - `src/crow_os/cli.py` — `crow` command line
 
+## Governed AVRONE runtime
+
+Crow OS can dispatch to the external AVRONE daemon without handing the
+credential to an agent. The operator configures the endpoint and admin token;
+Crow OS mints and consumes a one-use \`EXECUTE runtimes.avrone\` capability
+before making the request. The remote run ID and answer digest are written
+to Crow OS's signed append-only ledger, and the local workflow advances only
+after ledger verification.
+
+Configure these environment variables on the Crow OS server:
+
+\`\`\`bash
+CROW_OS_AVRONE_URL=http://host.docker.internal:8710
+CROW_OS_AVRONE_ADMIN_TOKEN=<same strong secret configured on AVRONE>
+CROW_OS_AVRONE_ALLOW_INSECURE_HTTP=true  # only on a trusted private Docker network; prefer HTTPS
+CROW_OS_AVRONE_TIMEOUT_SECONDS=900
+\`\`\`
+
+The AVRONE daemon must listen on an interface reachable from Crow OS and be
+configured with \`AVRONE_PUBLIC_ACCESS=admin\` and the matching
+\`AVRONE_ADMIN_TOKEN\`. Restrict that listener with a host firewall or private
+network policy. Do not use unauthenticated access or \`AVRONE_PUBLIC_ACCESS=all\`.
+Crow OS rejects non-loopback plain HTTP unless the operator explicitly opts
+into it, refuses redirects, caps response size, and never sends the credential
+to a URL provided by an agent.
+
+Use the Chat model selector's **AVRONE · squad** or **AVRONE · deep** option,
+or call the local API:
+
+\`\`\`json
+{"objective":"Review the deployment and report concrete risks","mode":"avrone","avrone_mode":"deep"}
+\`\`\`
+
+The HTTP API returns a normal Crow OS job ID. Open that job to inspect its
+\`avrone → governance\` steps, final artifact, and signed dispatch receipt.
+
 ## Run
 
 ```bash
@@ -48,3 +84,5 @@ PYTHONPATH=src python3 -m unittest discover -s tests -v
 Status: v0.2 — kernel + Ollama worker behind the capability gate. Deliberately small — the kernel proves the trust
 invariants first; LLM agents, fleet dispatch and federation plug in
 behind the same capability and ledger contracts.
+
+Integration status (2026-12-24): Crow OS workspace hardening PR #10 has been merged into `main`. This AVRONE adapter branch now targets `main`; its pull-request checks validate the integration against that production base.

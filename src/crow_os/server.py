@@ -67,12 +67,29 @@ class HomeServer:
     def start_run(self, objective: str, mode: str,
                   model: str | None = None,
                   agent_id: str | None = None,
-                  tools_enabled: bool = True) -> dict[str, Any]:
+                  tools_enabled: bool = True,
+                  avrone_mode: str = "squad") -> dict[str, Any]:
         # One wiring path for both modes: the job is created up front
         # (so the caller always gets its id immediately and the run is
         # in the ledger even if the server dies), then the KERNEL's own
         # chain implementation executes it in a thread. There is no
         # second copy of the chain logic here to drift out of sync.
+        if mode == "avrone":
+            if agent_id:
+                raise ValueError("AVRONE runtime mode cannot be combined with a Crow OS agent selection")
+            if avrone_mode not in ("squad", "deep"):
+                raise ValueError("avrone_mode must be squad or deep")
+            job_id = self.kernel.workflow.create_job(
+                objective, chain=["avrone", "governance"])
+            target = lambda: self.kernel.run_avrone(  # noqa: E731
+                objective, mode=avrone_mode, job_id=job_id)
+            t = threading.Thread(
+                target=self._guarded, args=(job_id, target), daemon=True)
+            t.start()
+            self._threads.append(t)
+            return {"started": True, "mode": "avrone",
+                    "avrone_mode": avrone_mode,
+                    "job": self.kernel.workflow.get(job_id)}
         if agent_id:
             agent = self.kernel.agents.get(agent_id)  # AgentError -> 400
             job_id = self.kernel.workflow.create_job(
@@ -564,20 +581,26 @@ def make_handler(home: HomeServer):
             if len(objective) > 10_000:
                 return self._json(400, {"error": "objective too long (max 10000 chars)"})
             mode = payload.get("mode", "auto")
-            if mode not in ("demo", "llm", "auto"):
-                return self._json(400, {"error": "mode must be 'demo', 'llm' or 'auto'"})
+            if mode not in ("demo", "llm", "auto", "avrone"):
+                return self._json(400, {"error": "mode must be 'demo', 'llm', 'auto' or 'avrone'"})
+            avrone_mode = payload.get("avrone_mode", "squad")
+            if avrone_mode not in ("squad", "deep"):
+                return self._json(400, {"error": "avrone_mode must be 'squad' or 'deep'"})
             model = payload.get("model")
             if model is not None and not isinstance(model, str):
                 return self._json(400, {"error": "model must be a string"})
             agent_id = payload.get("agent")
             if agent_id is not None and not isinstance(agent_id, str):
                 return self._json(400, {"error": "agent must be a string"})
+            if mode == "avrone" and agent_id:
+                return self._json(400, {"error": "AVRONE runtime mode cannot be combined with a Crow OS agent selection"})
             tools_enabled = payload.get("tools", True) is not False
             from .agents import AgentError
             try:
                 self._json(202, home.start_run(objective, mode, model=model,
                                                agent_id=agent_id,
-                                               tools_enabled=tools_enabled))
+                                               tools_enabled=tools_enabled,
+                                               avrone_mode=avrone_mode))
             except AgentError as e:
                 return self._json(400, {"error": str(e)})
 
