@@ -18,7 +18,7 @@ from typing import Any
 
 from .agents import AgentError, AgentRegistry
 from .capabilities import Broker
-from .contracts import build_execution_envelope
+from .contracts import build_execution_envelope, validate_execution_envelope
 from .devices import DeviceRegistry
 from .plugins import PluginRegistry
 from .routines import RoutineStore
