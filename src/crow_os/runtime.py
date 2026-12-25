@@ -15,7 +15,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from .agents import AgentRegistry
+from .agents import AgentError, AgentRegistry
 from .capabilities import Broker
 from .devices import DeviceRegistry
 from .plugins import PluginRegistry
