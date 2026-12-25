@@ -17,6 +17,12 @@ Every new Crow OS workflow job now includes an `execution` object inside the exi
 
 The envelope is not an authorization grant. Capabilities and signatures remain the source of authority. An idempotency key is a correlation/deduplication hint; a receiver must still persist and atomically enforce replay protection.
 
+## Federated dispatch
+
+A Crow OS federation request may include the same execution envelope in its Ed25519-signed body. The receiver verifies the signature and validates envelope version, objective, agent identity, runtime and resource bounds before writing the replay-protection store or attesting receipt. It then creates a local job with its own local job ID but preserves the origin trace ID and parent-job reference. The remote dispatch ID and originating peer are retained as metadata. Legacy signed requests without an envelope remain accepted and get a new local trace ID.
+
+The envelope is correlation and bounded-execution metadata, not a capability. The receiver still checks the registered peer signature, replay window, local agent lifecycle, tool grants and governance chain. Resource hints never widen local limits or permissions.
+
 ## Memory provenance
 
 AVRONE's existing JSONL memory remains backward compatible: legacy records without `memory_version` are interpreted as legacy v0. New v1-aware writers should include a stable record ID, source, confidence and sensitivity. Foreign memory must preserve its originating node/agent and may never overwrite local namespaces. Secret values must not be copied into provenance metadata.

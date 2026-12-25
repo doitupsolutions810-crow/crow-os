@@ -12,11 +12,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import uuid
 from pathlib import Path
 from typing import Any
 
 from .agents import AgentError, AgentRegistry
 from .capabilities import Broker
+from .contracts import build_execution_envelope, validate_execution_envelope
 from .devices import DeviceRegistry
 from .plugins import PluginRegistry
 from .routines import RoutineStore
@@ -637,25 +639,50 @@ class Kernel:
             return {"name": None, "pubkey": None, "fingerprint": None,
                     "federation": False, "error": str(e)}
 
-    def federation_dispatch(self, peer_name: str, agent_id: str,
-                            objective: str) -> dict[str, Any]:
-        """Send a signed run request to a peer home and attest it.
-
-        The job runs on the PEER's ledger under its own governance;
-        this home records who it asked and what came back.
-        """
+    def federation_dispatch(
+        self,
+        peer_name: str,
+        agent_id: str,
+        objective: str,
+        *,
+        parent_job_id: str | None = None,
+        mode: str | None = None,
+        requested_model: str | None = None,
+        resources: dict[str, Any] | None = None,
+        deadline_at: str | None = None,
+        idempotency_key: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Send a signed traceable run request to a peer home and attest it."""
         peer = self.peers.get(peer_name)
-        reply = signed_dispatch(self.identity, peer, agent_id, objective)
+        execution = build_execution_envelope(
+            f"dispatch-{uuid.uuid4().hex}", objective,
+            runtime="crow-os", agent_id=agent_id,
+            parent_job_id=parent_job_id, mode=mode,
+            requested_model=requested_model, resources=resources,
+            deadline_at=deadline_at, idempotency_key=idempotency_key,
+            metadata=metadata,
+        )
+        reply = signed_dispatch(
+            self.identity, peer, agent_id, objective, execution=execution)
         self.ledger.append("crow-os/kernel", "federation.dispatched", {
             "peer": peer["name"], "agent": agent_id,
+            "dispatch_id": execution["job_id"],
+            "trace_id": execution["trace_id"],
+            "parent_job_id": execution.get("parent_job_id"),
             "remote_job_id": reply.get("job", {}).get("job_id"),
             "status": reply.get("job", {}).get("status")})
         return reply
 
-    def federation_receive(self, from_peer: str, agent_id: str,
-                           objective: str,
-                           base_url: str | None = None,
-                           agent: dict[str, Any] | None = None) -> dict[str, Any]:
+    def federation_receive(
+        self,
+        from_peer: str,
+        agent_id: str,
+        objective: str,
+        base_url: str | None = None,
+        agent: dict[str, Any] | None = None,
+        execution: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         """Run a job for a verified peer (signature checked by the
         server layer before this is called). The agent is validated
         BEFORE the receipt is attested — no false attestations.
@@ -679,12 +706,47 @@ class Kernel:
             agent = self.agents.get_for_execution(agent_id)
         elif agent.get("state", "active") != "active":
             raise AgentError(f"agent is {agent.get('state')} and cannot accept new work: {agent_id}")
+
+        execution_options: dict[str, Any] = {
+            "runtime": "crow-os",
+            "agent_id": agent_id,
+            "metadata": {"federated_from": from_peer},
+        }
+        dispatch_id = None
+        trace_id = None
+        if execution is not None:
+            validated = validate_execution_envelope(execution)
+            if (validated["runtime"] != "crow-os"
+                    or validated.get("agent_id") not in (None, agent_id)
+                    or validated["objective"] != objective):
+                raise FederationError("execution envelope does not match the verified dispatch")
+            dispatch_id = validated["job_id"]
+            trace_id = validated["trace_id"]
+            metadata = dict(list(validated.get("metadata", {}).items())[:30])
+            metadata.update({"federated_from": from_peer, "remote_dispatch_id": dispatch_id})
+            execution_options.update({
+                "trace_id": trace_id,
+                "parent_job_id": validated.get("parent_job_id"),
+                "mode": validated.get("mode"),
+                "requested_model": validated.get("requested_model"),
+                "resources": validated.get("resources"),
+                "deadline_at": validated.get("deadline_at"),
+                "idempotency_key": validated.get("idempotency_key") or dispatch_id,
+                "metadata": metadata,
+            })
+        job_id = self.workflow.create_job(
+            objective, chain=[agent_id, "governance"], **execution_options)
         self.ledger.append("crow-os/kernel", "federation.received", {
-            "from": from_peer, "agent": agent_id})
-        job = self.run_agent(objective, agent_id, base_url=base_url, agent=agent)
-        return {"job": job,
-                "artifact": (self.outputs.get(job["job_id"]) or {}).get("artifact", ""),
-                "transcript": self.transcript(job["job_id"])}
+            "from": from_peer, "agent": agent_id, "job_id": job_id,
+            "dispatch_id": dispatch_id, "trace_id": trace_id})
+        job = self.run_agent(objective, agent_id, base_url=base_url,
+                             job_id=job_id, agent=agent)
+        return {
+            "job": job,
+            "artifact": (self.outputs.get(job["job_id"]) or {}).get("artifact", ""),
+            "transcript": self.transcript(job["job_id"]),
+            "dispatch": {"dispatch_id": dispatch_id, "trace_id": trace_id},
+        }
 
     def computer_info(self) -> dict[str, Any]:
         """The Bot Computer page: the one computer the agents share —

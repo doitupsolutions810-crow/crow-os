@@ -42,6 +42,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from .contracts import ContractError, validate_execution_envelope
 from .fs import CrowFS, FSError
 
 PEERS_FILE = "/system/peers.json"
@@ -227,10 +228,13 @@ class PeerStore:
 
 def signed_dispatch(identity: Identity, peer: dict[str, Any],
                     agent: str, objective: str,
-                    timeout: float = 120.0) -> dict[str, Any]:
-    """POST a signed run request to a peer; return its parsed reply."""
+                    timeout: float = 120.0,
+                    execution: dict[str, Any] | None = None) -> dict[str, Any]:
+    """POST a signed, optionally traceable execution request to a peer."""
     body = {"from": identity.name, "agent": agent,
             "objective": objective, "ts": int(time.time())}
+    if execution is not None:
+        body["execution"] = validate_execution_envelope(execution)
     payload = dict(body)
     payload["sig"] = identity.sign(body)
     req = urllib.request.Request(
@@ -306,4 +310,18 @@ def verify_incoming(peers: PeerStore, payload: dict[str, Any]) -> dict[str, Any]
         raise FederationError("stale or future timestamp (replay window)")
     if not sig or not Identity.verify(peer["pubkey"], body, sig):
         raise FederationError("signature does not verify")
+    # The envelope is covered by the Ed25519 signature because it is part of
+    # the canonical body. Validate it before the receiver writes replay state.
+    if "execution" in body:
+        try:
+            execution = validate_execution_envelope(body["execution"])
+        except ContractError as error:
+            raise FederationError(f"invalid execution envelope: {error}") from None
+        if execution["runtime"] != "crow-os":
+            raise FederationError("federated execution runtime must be crow-os")
+        if execution.get("agent_id") not in (None, body["agent"]):
+            raise FederationError("execution envelope agent_id does not match dispatch")
+        if execution["objective"] != body["objective"]:
+            raise FederationError("execution envelope objective does not match dispatch")
+        payload["execution"] = execution
     return peer
