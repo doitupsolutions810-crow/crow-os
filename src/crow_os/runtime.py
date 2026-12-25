@@ -460,11 +460,13 @@ class Kernel:
     def set_agent_state(self, agent_id: str, state: str) -> dict[str, Any]:
         """Change durable agent lifecycle state and attest the resulting version."""
         with self.agents.lock:
+            previous = self.agents.get(agent_id)
             agent = self.agents.set_state(agent_id, state)
-            self.ledger.append("crow-os/kernel", "agent.lifecycle.changed", {
-                "agent": agent_id, "state": agent["state"],
-                "version": agent["version"],
-            })
+            if agent["version"] != previous["version"]:
+                self.ledger.append("crow-os/kernel", "agent.lifecycle.changed", {
+                    "agent": agent_id, "state": agent["state"],
+                    "version": agent["version"],
+                })
             return agent
 
     # -- agent memory ---------------------------------------------------
