@@ -83,7 +83,11 @@ def validate_execution_envelope(envelope: Any) -> dict[str, Any]:
         if spec is None:
             raise ContractError(f"unknown resource limit: {key}")
         kind, lo, hi = spec
-        if isinstance(value, bool) or not isinstance(value, kind) or not lo < value <= hi:
+        if key == "cpu_limit":
+            valid_type = isinstance(value, (int, float)) and not isinstance(value, bool)
+        else:
+            valid_type = isinstance(value, int) and not isinstance(value, bool)
+        if not valid_type or not lo < value <= hi:
             raise ContractError(f"invalid resources.{key}")
     metadata = envelope.get("metadata", {})
     if not isinstance(metadata, dict) or len(metadata) > 32:
