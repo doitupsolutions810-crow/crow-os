@@ -271,8 +271,27 @@ def r6():
     att_completed = sum(1 for e in new if child_status(k2, e["raw"]["child_job_id"]) == "completed")
     att_stranded = sum(1 for e in new if child_status(k2, e["raw"]["child_job_id"]) == "running")
     false_att = attested - att_completed
+    # Preserve the exact governance/worker failure reason when a future
+    # hosted stress run catches a non-completing attested member. This
+    # turns the race probe into a diagnostic, not just a counter.
+    failure_details = []
+    if false_att:
+        ledger = k2.ledger.read()
+        for entry in new:
+            child_id = entry["raw"]["child_job_id"]
+            status = child_status(k2, child_id)
+            if status != "completed":
+                events = [e["raw"] for e in ledger
+                          if e["kind"] == "job.failed"
+                          and e["raw"].get("job_id") == child_id]
+                failure_details.append({
+                    "child_job_id": child_id,
+                    "status": status,
+                    "failure_events": events,
+                })
     ok = att_stranded == 0 and false_att == 0
-    return ok, (f"storm phase parents={ {s: parents.count(s) for s in set(parents)} }, "
+    return ok, (f"failure_details={failure_details[:3]}, "
+                f"storm phase parents={ {s: parents.count(s) for s in set(parents)} }, "
                 f"targeted phase parents={ {s: targeted_parents.count(s) for s in set(targeted_parents)} }, "
                 f"attested members={attested} (completed={att_completed}, FALSE={false_att}, stranded-running={att_stranded})")
 

@@ -123,9 +123,12 @@ def m6():
     led.path.write_text("\n".join(lines) + "\n")
     return not led.verify()["ok"], "reordered entries detected"
 
-for name, fn in [("M1 full-rewrite ledger forgery", m1), ("M2 broker-state tamper resets limits", m2),
-                 ("M3 cross-process appends (4x10)", m3), ("M4 Ollama null content", m4),
-                 ("M5 mid-run revocation", m5), ("M6 ledger line swap", m6)]:
-    probe(name, fn)
-fails = [n for n, ok in results if not ok]
-print(f"\n{len(results)-len(fails)}/{len(results)} round-2 probes passed; failures: {fails}")
+if __name__ == "__main__":
+    # Required for macOS/Windows multiprocessing spawn: child imports must
+    # not rerun the parent probe suite when bootstrapping a worker process.
+    for name, fn in [("M1 full-rewrite ledger forgery", m1), ("M2 broker-state tamper resets limits", m2),
+                     ("M3 cross-process appends (4x10)", m3), ("M4 Ollama null content", m4),
+                     ("M5 mid-run revocation", m5), ("M6 ledger line swap", m6)]:
+        probe(name, fn)
+    fails = [n for n, ok in results if not ok]
+    print(f"\n{len(results)-len(fails)}/{len(results)} round-2 probes passed; failures: {fails}")

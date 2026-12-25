@@ -61,26 +61,48 @@ def n6():
         ids.append(d["job"]["job_id"])
     ts = [threading.Thread(target=one, args=(i,)) for i in range(3)]
     [t.start() for t in ts]; [t.join() for t in ts]
-    deadline = time.time() + 15
+    # Real inference varies with the available CPU/GPU and model load.
+    # Poll long enough for a cold local model instead of treating a slow
+    # first load as a kernel concurrency failure.
+    deadline = time.time() + 60
+    states = {}
     while time.time() < deadline:
-        if all(req("GET", f"/api/jobs/{j}")[1]["job"]["status"] == "completed" for j in ids):
+        states = {
+            jid: req("GET", f"/api/jobs/{jid}")[1]["job"]["status"]
+            for jid in ids
+        }
+        if all(status in ("completed", "failed") for status in states.values()):
+            break
+        if all(status == "completed" for status in states.values()):
             break
         time.sleep(0.3)
     v = kernel.ledger.verify()
-    done = all(req("GET", f"/api/jobs/{j}")[1]["job"]["status"] == "completed" for j in ids)
-    return done and v["ok"], f"3 concurrent runs completed={done} ledger ok={v['ok']} entries={v['entries']}"
+    states = {
+        jid: req("GET", f"/api/jobs/{jid}")[1]["job"]["status"]
+        for jid in ids
+    }
+    done = all(status == "completed" for status in states.values())
+    return done and v["ok"], f"3 concurrent runs completed={done} states={list(states.values())} ledger ok={v['ok']} entries={v['entries']}"
 
 def n7():
     # XSS objective: stored in ledger, served as JSON (never as HTML),
     # and the page's renderer uses textContent for dynamic text.
     code, d = req("POST", "/api/run", {"objective": "<script>alert(1)</script>"})
     jid = d["job"]["job_id"]
-    time.sleep(0.7)
-    code2, jd = req("GET", f"/api/jobs/{jid}")
+    # Do not assume the local model can finish a cold inference in 700 ms.
+    deadline = time.time() + 30
+    jd = {}
+    while time.time() < deadline:
+        code2, jd = req("GET", f"/api/jobs/{jid}")
+        if jd.get("job", {}).get("status") in ("completed", "failed"):
+            break
+        time.sleep(0.2)
     with urllib.request.urlopen(B + "/", timeout=5) as resp:
         ctype = resp.headers.get_content_type()
-    return (jd["job"]["objective"] == "<script>alert(1)</script>" and ctype == "text/html"
-            and jd["job"]["status"] == "completed"), "script objective stored as data, run completed"
+    job = jd.get("job", {})
+    passed = (job.get("objective") == "<script>alert(1)</script>"
+              and ctype == "text/html" and job.get("status") == "completed")
+    return passed, f"script objective safely stored; status={job.get('status')!r}"
 
 def n8():
     # Ed25519-signed ledger: append/verify, forged rewrite rejected
