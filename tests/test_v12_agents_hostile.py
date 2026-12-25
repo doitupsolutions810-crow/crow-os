@@ -74,6 +74,8 @@ class AgentValidation(unittest.TestCase):
         paused = self.k.set_agent_state(agent["id"], "paused")
         self.assertEqual(paused["state"], "paused")
         self.assertEqual(paused["version"], 2)
+        same = self.k.set_agent_state(agent["id"], "paused")
+        self.assertEqual(same["version"], 2)
         with self.assertRaisesRegex(AgentError, "paused"):
             self.reg.get_for_execution(agent["id"])
 
@@ -91,6 +93,12 @@ class AgentValidation(unittest.TestCase):
         agent = self.reg.create("State Guard", "No invalid states.")
         with self.assertRaises(AgentError):
             self.reg.set_state(agent["id"], "retired")
+        self.k.fs.write_file("/system/agents/bad-version.json", json.dumps({
+            "id": "bad-version", "name": "Bad Version", "instructions": "x",
+            "manifest_version": True, "tools": [],
+        }))
+        with self.assertRaises(AgentError):
+            self.reg.get("bad-version")
         with self.assertRaises(AgentError):
             self.reg.set_state("../outside", "paused")
         self.assertEqual(self.reg.get(agent["id"])["state"], "active")
