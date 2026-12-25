@@ -22,6 +22,7 @@ Rules that keep this safe inside the OS's discipline:
 from __future__ import annotations
 
 import json
+import math
 import re
 import threading
 import time
@@ -247,7 +248,7 @@ class AgentRegistry:
                 "color": avatar.get("color") if avatar.get("color") in AVATAR_COLORS else DEFAULT_AVATAR["color"],
             }
         manifest_version = raw.get("manifest_version", 1)
-        if manifest_version != 1:
+        if not isinstance(manifest_version, int) or isinstance(manifest_version, bool) or manifest_version != 1:
             raise AgentError(f"unsupported agent manifest version: {agent_id}")
         state = raw.get("state", "active")  # legacy definitions migrate lazily as active
         if state not in ("active", "paused"):
@@ -256,7 +257,8 @@ class AgentRegistry:
         if not isinstance(version, int) or isinstance(version, bool) or version < 1:
             raise AgentError(f"corrupt agent version: {agent_id}")
         updated = raw.get("updated", created)
-        if not isinstance(updated, (int, float)) or isinstance(updated, bool):
+        if (not isinstance(updated, (int, float)) or isinstance(updated, bool)
+                or not math.isfinite(float(updated))):
             updated = created
         return {
             "manifest_version": 1,
