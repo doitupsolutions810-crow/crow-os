@@ -16,11 +16,12 @@ Security gate round (2026-11-21), closing the crow-os review findings:
   capabilities are refused at issue() with CapabilityError — nothing
   escapes the authorization boundary as KeyError/IndexError/TypeError,
   and a parent can never spawn children past its own expiry.
-- GAP-014: the rate-limit check-and-increment in authorize() is atomic.
-  The broker lock (threads) plus a POSIX advisory flock on the shared
-  state file (processes) are held across reload -> check -> increment
-  -> persist, so concurrent authorizations can never exceed a lineage
-  rate limit.
+- GAP-014: capability issue/revoke and the rate-limit check-and-increment
+  in authorize() are atomic. The broker lock (threads) plus a POSIX
+  advisory flock on the shared state file (processes) are held across
+  state reload -> mutation -> signed persistence, so concurrent broker
+  operations cannot lose lineage/revocation state or observe a torn
+  capability budget.
 - GAP-015 lives in runtime.py: production mode refuses path-derived
   secrets and demands externally provisioned key material.
 """
@@ -100,8 +101,8 @@ class Broker:
         # Optional file-backed state: revocations, lineage and usage are
         # shared by every broker opened on the same home, so a revocation
         # survives restarts and reaches other processes (probe C7).
-        # RLock: authorize() holds it across the atomic usage update and
-        # the persist that happens inside the same section.
+        # RLock: issue(), revoke() and authorize() hold it across their
+        # complete state transition and the signed persist.
         self._lock = threading.RLock()
         self._state_path = Path(state_path) if state_path else None
         if self._state_path and self._state_path.exists():
