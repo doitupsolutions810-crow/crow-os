@@ -1,0 +1,31 @@
+[Unit]
+Description=Crow-OS Agent Workspace
+After=network-online.target avroneos-ollama.service avroneos-model-pull.service
+Wants=network-online.target avroneos-ollama.service avroneos-model-pull.service
+
+[Service]
+Type=simple
+User=avrone
+Group=avrone
+Environment=HOME=/home/avrone
+Environment=CROW_HOME=/var/lib/avroneos/crow-workspace
+Environment=CROW_REPO=/opt/avroneos/source/crow-os
+Environment=CROW_WORKTREES=/var/lib/avroneos/worktrees
+Environment=CROW_HOST=127.0.0.1
+Environment=CROW_PORT=8765
+Environment=CROW_OPEN_BROWSER=0
+Environment=OLLAMA_HOST=http://127.0.0.1:11434
+Environment=OLLAMA_MODEL=qwen2.5:3b
+WorkingDirectory=/opt/avroneos/source/crow-os/apps/crow_os_workspace
+ExecStart=/opt/avroneos/venv/bin/python /opt/avroneos/source/crow-os/apps/crow_os_workspace/run.py
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/var/lib/avroneos /home/avrone
+
+[Install]
+WantedBy=multi-user.target

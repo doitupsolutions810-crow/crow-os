@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=AvroneOS Home
+Comment=Open the local Avrone and Crow-OS workspaces
+Exec=firefox-esr --new-window http://127.0.0.1:8710 http://127.0.0.1:8765 http://127.0.0.1:8787
+Terminal=false
+X-GNOME-Autostart-enabled=true
