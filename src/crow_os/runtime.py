@@ -295,7 +295,7 @@ class Kernel:
         # validated spawn still runs to completion; a delete arriving
         # first gives a clean refusal with no attestation.
         with self.agents.lock:
-            agent = self.agents.get(agent_id)  # validate BEFORE attesting
+            agent = self.agents.get_for_execution(agent_id)  # validate lifecycle BEFORE attesting
             child_id = self.workflow.create_job(
                 objective, chain=[agent_id, "governance"])
             self._spawn_depth[child_id] = depth
@@ -323,7 +323,9 @@ class Kernel:
         attestation was already written."""
         from .worker import AgentWorker
         if agent is None:
-            agent = self.agents.get(agent_id)
+            agent = self.agents.get_for_execution(agent_id)
+        elif agent.get("state", "active") != "active":
+            raise AgentError(f"agent is {agent.get('state')} and cannot accept new work: {agent_id}")
         # "remember: <text>" lines are stored in the agent's memory
         # before the run, so they shape this run and every later one.
         for line in objective.splitlines():
@@ -455,6 +457,16 @@ class Kernel:
                           "is partial._"]
         return "\n".join(lines) + "\n"
 
+    def set_agent_state(self, agent_id: str, state: str) -> dict[str, Any]:
+        """Change durable agent lifecycle state and attest the resulting version."""
+        with self.agents.lock:
+            agent = self.agents.set_state(agent_id, state)
+            self.ledger.append("crow-os/kernel", "agent.lifecycle.changed", {
+                "agent": agent_id, "state": agent["state"],
+                "version": agent["version"],
+            })
+            return agent
+
     # -- agent memory ---------------------------------------------------
     MEMORY_CAP = 32_768
 
@@ -475,7 +487,7 @@ class Kernel:
     # -- routines ---------------------------------------------------------
     def create_routine(self, name: str, agent_id: str, objective: str,
                        interval_seconds: int) -> dict[str, Any]:
-        self.agents.get(agent_id)  # the agent must exist first
+        self.agents.get_for_execution(agent_id)  # paused agents cannot be scheduled
         return self.routines.create(name, agent_id, objective, interval_seconds)
 
     def fire_routine(self, routine: dict[str, Any],
@@ -514,7 +526,7 @@ class Kernel:
         # with it, so the attested fire proceeds rather than
         # stranding its job over a record that no longer exists.
         with self.agents.lock:
-            agent = self.agents.get(routine["agent"])  # validate FIRST
+            agent = self.agents.get_for_execution(routine["agent"])  # validate lifecycle before attesting
             self.routines.get(routine["id"])  # the routine must exist too
             job_id = self.workflow.create_job(
                 routine["objective"], chain=[routine["agent"], "governance"])
@@ -553,7 +565,7 @@ class Kernel:
         # The lock is released before any member runs (same
         # semantics as Round 28 / spawn above).
         with self.agents.lock:
-            captured = {aid: self.agents.get(aid) for aid in agent_ids}
+            captured = {aid: self.agents.get_for_execution(aid) for aid in agent_ids}
             if job_id is None:
                 job_id = self.workflow.create_job(
                     objective, chain=["fleet", "governance"])
@@ -662,7 +674,9 @@ class Kernel:
                 or not agent_id.strip() or not objective.strip()):
             raise FederationError("agent and objective must be non-empty strings")
         if agent is None:
-            agent = self.agents.get(agent_id)
+            agent = self.agents.get_for_execution(agent_id)
+        elif agent.get("state", "active") != "active":
+            raise AgentError(f"agent is {agent.get('state')} and cannot accept new work: {agent_id}")
         self.ledger.append("crow-os/kernel", "federation.received", {
             "from": from_peer, "agent": agent_id})
         job = self.run_agent(objective, agent_id, base_url=base_url, agent=agent)
