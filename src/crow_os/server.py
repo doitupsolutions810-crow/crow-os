@@ -453,7 +453,14 @@ def make_handler(home: HomeServer):
                         return
                     reply = home.kernel.federation_dispatch(
                         payload.get("peer"), payload.get("agent"),
-                        payload.get("objective"))
+                        payload.get("objective"),
+                        parent_job_id=payload.get("parent_job_id"),
+                        mode=payload.get("mode"),
+                        requested_model=payload.get("requested_model"),
+                        resources=payload.get("resources"),
+                        deadline_at=payload.get("deadline_at"),
+                        idempotency_key=payload.get("idempotency_key"),
+                        metadata=payload.get("metadata"))
                 except (ValueError, json.JSONDecodeError):
                     return self._json(400, {"error": "body must be JSON"})
                 except FederationError as e:
@@ -505,7 +512,8 @@ def make_handler(home: HomeServer):
                         home.kernel.peers.check_replay(payload)
                         result = home.kernel.federation_receive(
                             peer["name"], payload["agent"],
-                            payload["objective"], agent=agent)
+                            payload["objective"], agent=agent,
+                            execution=payload.get("execution"))
                 except (ValueError, json.JSONDecodeError):
                     return self._json(400, {"error": "body must be JSON"})
                 except AgentError as e:
