@@ -67,6 +67,16 @@ or call the local API:
 {"objective":"Review the deployment and report concrete risks","mode":"avrone","avrone_mode":"deep"}
 \`\`\`
 
+For a live end-to-end check, run `python3 scripts/verify_avrone_live.py` from
+the Crow OS checkout with the Crow OS endpoint/token variables configured. When
+running inside the Grok Bot container, the verifier can use the existing
+`AVRONE_URL` and `AVRONE_ADMIN_TOKEN` variables as aliases; it does not print
+either secret. For a local `host.docker.internal` HTTP bridge only, pass
+`--allow-insecure-http` for this one invocation. The verifier refuses that
+switch for every other host and exits non-zero unless it receives a real remote
+run ID, both dispatch receipts, a matching artifact digest, and a valid signed
+ledger.
+
 The HTTP API returns a normal Crow OS job ID. Open that job to inspect its
 \`avrone → governance\` steps, final artifact, and signed dispatch receipt.
 
