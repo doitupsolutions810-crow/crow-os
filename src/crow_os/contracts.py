@@ -85,9 +85,11 @@ def validate_execution_envelope(envelope: Any) -> dict[str, Any]:
         kind, lo, hi = spec
         if key == "cpu_limit":
             valid_type = isinstance(value, (int, float)) and not isinstance(value, bool)
+            in_range = lo < value <= hi  # CPU must be positive.
         else:
             valid_type = isinstance(value, int) and not isinstance(value, bool)
-        if not valid_type or not lo < value <= hi:
+            in_range = lo <= value <= hi  # zero GPUs is valid for CPU-only workers.
+        if not valid_type or not in_range:
             raise ContractError(f"invalid resources.{key}")
     metadata = envelope.get("metadata", {})
     if not isinstance(metadata, dict) or len(metadata) > 32:
