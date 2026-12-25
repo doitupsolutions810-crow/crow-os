@@ -63,6 +63,65 @@ class AgentValidation(unittest.TestCase):
                 self.reg.delete(bad)
         self.assertTrue(self.k.fs.exists("/home/notes.json"))
 
+    def test_agent_manifest_v1_and_lifecycle_pause_resume(self):
+        agent = self.reg.create("Lifecycle Agent", "Execute governed tasks.")
+        self.assertEqual(agent["manifest_version"], 1)
+        self.assertEqual(agent["state"], "active")
+        self.assertEqual(agent["version"], 1)
+        self.assertEqual(agent["updated"], agent["created"])
+        self.assertEqual(self.reg.get_for_execution(agent["id"])["id"], agent["id"])
+
+        paused = self.k.set_agent_state(agent["id"], "paused")
+        self.assertEqual(paused["state"], "paused")
+        self.assertEqual(paused["version"], 2)
+        same = self.k.set_agent_state(agent["id"], "paused")
+        self.assertEqual(same["version"], 2)
+        with self.assertRaisesRegex(AgentError, "paused"):
+            self.reg.get_for_execution(agent["id"])
+
+        resumed = self.k.set_agent_state(agent["id"], "active")
+        self.assertEqual(resumed["state"], "active")
+        self.assertEqual(resumed["version"], 3)
+        self.assertGreaterEqual(resumed["updated"], paused["updated"])
+        self.assertTrue(self.k.ledger.verify()["ok"])
+        self.assertEqual(
+            [e["kind"] for e in self.k.ledger.read() if e["kind"] == "agent.lifecycle.changed"],
+            ["agent.lifecycle.changed", "agent.lifecycle.changed"],
+        )
+
+    def test_invalid_agent_lifecycle_state_is_refused(self):
+        agent = self.reg.create("State Guard", "No invalid states.")
+        with self.assertRaises(AgentError):
+            self.reg.set_state(agent["id"], "retired")
+        self.k.fs.write_file("/system/agents/bad-version.json", json.dumps({
+            "id": "bad-version", "name": "Bad Version", "instructions": "x",
+            "manifest_version": True, "tools": [],
+        }))
+        with self.assertRaises(AgentError):
+            self.reg.get("bad-version")
+        with self.assertRaises(AgentError):
+            self.reg.set_state("../outside", "paused")
+        self.assertEqual(self.reg.get(agent["id"])["state"], "active")
+
+    def test_legacy_agent_definition_defaults_to_active_manifest_v1(self):
+        self.k.fs.write_file("/system/agents/legacy-agent.json", json.dumps({
+            "id": "legacy-agent", "name": "Legacy Agent",
+            "instructions": "Existing saved agents must remain usable.",
+            "model": None, "tools": [], "created": 123.0,
+        }))
+        legacy = self.reg.get_for_execution("legacy-agent")
+        self.assertEqual(legacy["manifest_version"], 1)
+        self.assertEqual(legacy["state"], "active")
+        self.assertEqual(legacy["version"], 1)
+        self.assertEqual(legacy["created"], 123.0)
+
+    def test_run_agent_refuses_paused_agent_before_starting_job(self):
+        agent = self.reg.create("Paused Runner", "Should never execute.")
+        self.k.set_agent_state(agent["id"], "paused")
+        with self.assertRaisesRegex(AgentError, "paused"):
+            self.k.run_agent("Do work", agent["id"])
+        self.assertEqual(self.k.workflow.jobs(), [])
+
     def test_list_survives_hand_edited_definitions(self):
         self.reg.create("ok", "fine")
         self.k.fs.write_file("/system/agents/nocreated.json", json.dumps({"id": "nocreated", "name": "n", "instructions": "i"}))
@@ -101,6 +160,16 @@ class NonObjectBodies(unittest.TestCase):
         for path in ("/api/run", "/api/agents", "/api/spawn", "/api/devices", "/api/plugins"):
             for raw in (b"[1,2]", b'"s"', b"null", b"7"):
                 self.assertEqual(self.post(path, raw), 400, (path, raw))
+
+    def test_agent_lifecycle_api_pauses_without_deleting_agent(self):
+        agent = self.home.kernel.agents.create("API Lifecycle", "Keep my identity.")
+        status = self.post(
+            f"/api/agents/{agent['id']}/lifecycle",
+            json.dumps({"state": "paused"}).encode())
+        self.assertEqual(status, 200)
+        stored = self.home.kernel.agents.get(agent["id"])
+        self.assertEqual(stored["state"], "paused")
+        self.assertTrue(self.home.kernel.fs.exists(f"/system/agents/{agent['id']}.json"))
 
     def test_agent_bad_avatar_is_400_not_crash(self):
         self.assertEqual(self.post("/api/agents", json.dumps(

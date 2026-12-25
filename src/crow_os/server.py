@@ -91,7 +91,7 @@ class HomeServer:
                     "avrone_mode": avrone_mode,
                     "job": self.kernel.workflow.get(job_id)}
         if agent_id:
-            agent = self.kernel.agents.get(agent_id)  # AgentError -> 400
+            agent = self.kernel.agents.get_for_execution(agent_id)  # AgentError -> 400
             job_id = self.kernel.workflow.create_job(
                 objective, chain=[agent_id, "governance"])
             target = lambda: self.kernel.run_agent(  # noqa: E731
@@ -355,6 +355,19 @@ def make_handler(home: HomeServer):
                 except AgentError as e:
                     return self._json(400, {"error": str(e)})
                 return self._json(201, {"agent": agent})
+            if u.path.startswith("/api/agents/") and u.path.endswith("/lifecycle"):
+                from .agents import AgentError
+                agent_id = u.path[len("/api/agents/"):-len("/lifecycle")].strip("/")
+                if not agent_id or "/" in agent_id:
+                    return self._json(404, {"error": "no such agent"})
+                try:
+                    payload = self._body_object()
+                    if payload is None:
+                        return
+                    agent = home.kernel.set_agent_state(agent_id, payload.get("state"))
+                except AgentError as e:
+                    return self._json(400, {"error": str(e)})
+                return self._json(200, {"agent": agent})
             if u.path == "/api/routines" or u.path.startswith("/api/routines/"):
                 from .routines import RoutineError
                 from .agents import AgentError
@@ -391,7 +404,7 @@ def make_handler(home: HomeServer):
                     if not isinstance(agents, list) or not agents:
                         return self._json(400, {"error": "agents must be a non-empty list"})
                     for aid in agents:
-                        home.kernel.agents.get(aid)
+                        home.kernel.agents.get_for_execution(aid)
                     parent_id = home.kernel.workflow.create_job(
                         objective, chain=["fleet", "governance"])
                     t = threading.Thread(
@@ -488,7 +501,7 @@ def make_handler(home: HomeServer):
                     # arriving first makes this refuse cleanly (400,
                     # body never recorded).
                     with home.kernel.agents.lock:
-                        agent = home.kernel.agents.get(payload["agent"])
+                        agent = home.kernel.agents.get_for_execution(payload["agent"])
                         home.kernel.peers.check_replay(payload)
                         result = home.kernel.federation_receive(
                             peer["name"], payload["agent"],
@@ -549,7 +562,7 @@ def make_handler(home: HomeServer):
                     # across validate -> create -> attest, capture the
                     # validated definition, and pass it to run_agent.
                     with home.kernel.agents.lock:
-                        agent = home.kernel.agents.get(agent_id)
+                        agent = home.kernel.agents.get_for_execution(agent_id)
                         child_id = home.kernel.workflow.create_job(
                             objective, chain=[agent_id, "governance"])
                         home.kernel.ledger.append("crow-os/kernel", "agent.spawned", {
