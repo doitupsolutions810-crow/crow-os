@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://crow-os.local/schemas/agent-manifest-v1.schema.json",
+  "title": "Crow OS Agent Manifest v1",
+  "type": "object",
+  "required": ["manifest_version", "id", "name", "instructions", "model", "tools", "avatar", "state", "version", "created", "updated"],
+  "properties": {
+    "manifest_version": {"const": 1},
+    "id": {"type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$", "maxLength": 80},
+    "name": {"type": "string", "minLength": 1, "maxLength": 60},
+    "instructions": {"type": "string", "minLength": 1, "maxLength": 4000},
+    "model": {"type": ["string", "null"], "maxLength": 128},
+    "tools": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+    "avatar": {
+      "type": "object",
+      "required": ["shape", "color"],
+      "properties": {
+        "shape": {"type": "string"},
+        "color": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "state": {"enum": ["active", "paused"]},
+    "version": {"type": "integer", "minimum": 1},
+    "created": {"type": "number", "minimum": 0},
+    "updated": {"type": "number", "minimum": 0}
+  },
+  "additionalProperties": false
+}
