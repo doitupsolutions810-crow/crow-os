@@ -185,14 +185,19 @@ class AgentRegistry:
             while self.fs.exists(f"{AGENTS_DIR}/{agent_id}.json"):
                 agent_id = f"{base}-{n}"
                 n += 1
+            created = time.time()
             agent = {
+                "manifest_version": 1,
                 "id": agent_id,
                 "name": name,
                 "instructions": instructions,
                 "model": model,
                 "tools": grants,
                 "avatar": look,
-                "created": time.time(),
+                "state": "active",
+                "version": 1,
+                "created": created,
+                "updated": created,
             }
             self.fs.write_file(
                 f"{AGENTS_DIR}/{agent_id}.json",
@@ -241,14 +246,30 @@ class AgentRegistry:
                 "shape": avatar.get("shape") if avatar.get("shape") in AVATAR_SHAPES else DEFAULT_AVATAR["shape"],
                 "color": avatar.get("color") if avatar.get("color") in AVATAR_COLORS else DEFAULT_AVATAR["color"],
             }
+        manifest_version = raw.get("manifest_version", 1)
+        if manifest_version != 1:
+            raise AgentError(f"unsupported agent manifest version: {agent_id}")
+        state = raw.get("state", "active")  # legacy definitions migrate lazily as active
+        if state not in ("active", "paused"):
+            raise AgentError(f"corrupt agent lifecycle state: {agent_id}")
+        version = raw.get("version", 1)
+        if not isinstance(version, int) or isinstance(version, bool) or version < 1:
+            raise AgentError(f"corrupt agent version: {agent_id}")
+        updated = raw.get("updated", created)
+        if not isinstance(updated, (int, float)) or isinstance(updated, bool):
+            updated = created
         return {
+            "manifest_version": 1,
             "id": agent_id,
             "name": raw["name"].strip(),
             "instructions": raw["instructions"],
             "model": model,
             "tools": list(dict.fromkeys(grants)),
             "avatar": avatar,
+            "state": state,
+            "version": version,
             "created": created,
+            "updated": updated,
         }
 
     def get(self, agent_id: str) -> dict[str, Any]:
@@ -256,6 +277,32 @@ class AgentRegistry:
             raise AgentError(f"unknown agent: {agent_id}")
         with self.lock:
             return self._read_definition(agent_id)
+
+    def get_for_execution(self, agent_id: str) -> dict[str, Any]:
+        """Return an agent only when its durable lifecycle state permits new work."""
+        agent = self.get(agent_id)
+        if agent["state"] != "active":
+            raise AgentError(f"agent is {agent['state']} and cannot accept new work: {agent_id}")
+        return agent
+
+    def set_state(self, agent_id: str, state: str) -> dict[str, Any]:
+        """Pause or resume an agent without deleting its identity, memory or history."""
+        if state not in ("active", "paused"):
+            raise AgentError("agent state must be active or paused")
+        if not _valid_agent_id(agent_id):
+            raise AgentError(f"unknown agent: {agent_id}")
+        with self.lock:
+            agent = self._read_definition(agent_id)
+            if agent["state"] == state:
+                return agent
+            agent["state"] = state
+            agent["version"] += 1
+            agent["updated"] = time.time()
+            self.fs.write_file(
+                f"{AGENTS_DIR}/{agent_id}.json",
+                json.dumps(agent, indent=2),
+            )
+            return agent
 
     def list(self) -> list[dict[str, Any]]:
         with self.lock:
