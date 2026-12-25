@@ -257,8 +257,13 @@ class AgentRegistry:
         if not isinstance(version, int) or isinstance(version, bool) or version < 1:
             raise AgentError(f"corrupt agent version: {agent_id}")
         updated = raw.get("updated", created)
-        if (not isinstance(updated, (int, float)) or isinstance(updated, bool)
-                or not math.isfinite(float(updated))):
+        try:
+            updated_ok = (isinstance(updated, (int, float))
+                          and not isinstance(updated, bool)
+                          and math.isfinite(float(updated)))
+        except (OverflowError, TypeError, ValueError):
+            updated_ok = False
+        if not updated_ok:
             updated = created
         return {
             "manifest_version": 1,
