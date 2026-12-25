@@ -10,7 +10,7 @@
     "key",
     "value",
     "ts",
-    "source",
+    "source_kind",
     "confidence",
     "sensitivity"
   ],
@@ -55,16 +55,11 @@
       "maxLength": 128
     },
     "source": {
-      "enum": [
-        "user",
-        "agent_run",
-        "tool_result",
-        "artifact",
-        "connector",
-        "federation",
-        "import",
-        "system"
-      ]
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 128
     },
     "source_ref": {
       "type": [
@@ -97,6 +92,18 @@
           "null"
         ]
       }
+    },
+    "source_kind": {
+      "enum": [
+        "user",
+        "agent_run",
+        "tool_result",
+        "artifact",
+        "connector",
+        "federation",
+        "import",
+        "system"
+      ]
     }
   },
   "additionalProperties": true
