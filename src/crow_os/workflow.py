@@ -11,6 +11,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+from .contracts import ContractError, build_execution_envelope
 from .ledger import Ledger
 
 CHAIN = ["debugger", "coder", "tester", "governance"]
@@ -37,6 +38,7 @@ class Workflow:
                     # chain; entries record it at creation. Legacy
                     # entries fall back to the squad CHAIN.
                     "chain": e["raw"].get("chain") or list(CHAIN),
+                    "execution": e["raw"].get("execution"),
                 }
             elif e["kind"] == "job.step":
                 job = jobs.get(e["raw"]["job_id"])
@@ -53,7 +55,22 @@ class Workflow:
     def jobs(self) -> list[dict[str, Any]]:
         return list(self._jobs().values())
 
-    def create_job(self, objective: str, chain: list[str] | None = None) -> str:
+    def create_job(
+        self,
+        objective: str,
+        chain: list[str] | None = None,
+        *,
+        runtime: str = "crow-os",
+        trace_id: str | None = None,
+        parent_job_id: str | None = None,
+        agent_id: str | None = None,
+        mode: str | None = None,
+        requested_model: str | None = None,
+        resources: dict[str, Any] | None = None,
+        deadline_at: str | None = None,
+        idempotency_key: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> str:
         # The blank-objective invariant lives here, not just in the HTTP
         # layer: every caller (CLI, server, worker) gets it (probe P9).
         if not isinstance(objective, str) or not objective.strip():
@@ -67,8 +84,20 @@ class Workflow:
         if chain[-1] != "governance":
             raise WorkflowError("every chain must end with governance")
         job_id = uuid.uuid4().hex[:12]
-        self.ledger.append("crow-os", "job.created",
-                           {"job_id": job_id, "objective": objective, "chain": chain})
+        try:
+            execution = build_execution_envelope(
+                job_id, objective, runtime=runtime, trace_id=trace_id,
+                parent_job_id=parent_job_id, agent_id=agent_id, mode=mode,
+                requested_model=requested_model, resources=resources,
+                deadline_at=deadline_at, idempotency_key=idempotency_key,
+                metadata=metadata,
+            )
+        except ContractError as error:
+            raise WorkflowError(f"invalid execution envelope: {error}") from None
+        self.ledger.append("crow-os", "job.created", {
+            "job_id": job_id, "objective": objective, "chain": chain,
+            "execution": execution,
+        })
         return job_id
 
     def get(self, job_id: str) -> dict[str, Any]:
