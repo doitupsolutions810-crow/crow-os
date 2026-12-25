@@ -12,6 +12,15 @@ from datetime import datetime, timezone
 from typing import Any
 
 EXECUTION_CONTRACT = "execution-envelope/1"
+ASSET_REFERENCE_VERSION = "asset-reference/1"
+ASSET_SENSITIVITY = {"public", "internal", "private", "restricted"}
+MAX_ASSET_REFERENCE_BYTES = 1_099_511_627_776
+_ASSET_SHA256 = re.compile(r"^[a-f0-9]{64}$")
+_ASSET_RFC3339 = re.compile(
+    r"^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt]"
+    r"(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]"
+    r"(?:\\.[0-9]+)?(?:[Zz]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])$"
+)
 RUNTIMES = {"crow-os", "avrone", "grok-bot", "external"}
 RESOURCE_LIMITS = {
     "cpu_limit": (float, 0, 256),
@@ -24,6 +33,89 @@ _SECRET_KEY = re.compile(r"(password|secret|token|credential|api[_-]?key|private
 
 class ContractError(ValueError):
     """A value does not satisfy a published platform contract."""
+
+
+def validate_asset_reference(value: Any) -> dict[str, Any]:
+    """Validate asset-reference/1 metadata without dereferencing storage_uri.
+
+    This is a wire-contract validator, not a storage or authorization check.
+    Leap-second timestamps are rejected; ordinary RFC 3339 timestamps with
+    seconds, optional fractional seconds and an explicit timezone are accepted.
+    """
+    if not isinstance(value, dict):
+        raise ContractError("asset reference must be an object")
+    required = {
+        "asset_version", "asset_id", "sha256", "media_type", "size_bytes",
+        "storage_uri", "created_at", "owner", "sensitivity",
+    }
+    missing = sorted(required - set(value))
+    if missing:
+        raise ContractError("missing required asset-reference fields: " + ", ".join(missing))
+    allowed = required | {"job_id", "agent_id", "provenance"}
+    if set(value) - allowed:
+        raise ContractError("unknown asset-reference fields")
+    if value["asset_version"] != ASSET_REFERENCE_VERSION:
+        raise ContractError("unsupported asset_version")
+
+    asset_id = value["asset_id"]
+    try:
+        if not isinstance(asset_id, str) or str(uuid.UUID(asset_id)) != asset_id.lower():
+            raise ValueError
+    except (ValueError, AttributeError):
+        raise ContractError("asset_id must be a canonical UUID") from None
+
+    digest = value["sha256"]
+    if not isinstance(digest, str) or _ASSET_SHA256.fullmatch(digest) is None:
+        raise ContractError("sha256 must be 64 lowercase hexadecimal characters")
+    media_type = value["media_type"]
+    if not isinstance(media_type, str) or not 1 <= len(media_type) <= 128:
+        raise ContractError("media_type must be a non-empty string of at most 128 characters")
+    size = value["size_bytes"]
+    if isinstance(size, bool) or not isinstance(size, int) or not 0 <= size <= MAX_ASSET_REFERENCE_BYTES:
+        raise ContractError("size_bytes must be an integer within the asset-reference/1 limit")
+    storage_uri = value["storage_uri"]
+    if not isinstance(storage_uri, str) or not 1 <= len(storage_uri) <= 2048:
+        raise ContractError("storage_uri must be a non-empty string of at most 2048 characters")
+
+    created_at = value["created_at"]
+    if not isinstance(created_at, str) or not _ASSET_RFC3339.fullmatch(created_at):
+        raise ContractError("created_at must be an RFC 3339 date-time with timezone")
+    normalized = created_at[:-1] + "+00:00" if created_at[-1:] in {"Z", "z"} else created_at
+    try:
+        parsed = datetime.fromisoformat(normalized)
+    except ValueError:
+        raise ContractError("created_at must be an RFC 3339 date-time with timezone") from None
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ContractError("created_at must be an RFC 3339 date-time with timezone")
+
+    owner = value["owner"]
+    if not isinstance(owner, str) or not 1 <= len(owner) <= 128:
+        raise ContractError("owner must be a non-empty string of at most 128 characters")
+    for field, limit in (("job_id", 128), ("agent_id", 80)):
+        if field in value:
+            item = value[field]
+            if item is not None and (not isinstance(item, str) or len(item) > limit):
+                raise ContractError(f"{field} must be text or null and at most {limit} characters")
+    sensitivity = value["sensitivity"]
+    if not isinstance(sensitivity, str) or sensitivity not in ASSET_SENSITIVITY:
+        raise ContractError("sensitivity is unsupported")
+
+    if "provenance" in value:
+        provenance = value["provenance"]
+        if not isinstance(provenance, dict) or len(provenance) > 32:
+            raise ContractError("provenance must be an object with at most 32 fields")
+        for key, item in provenance.items():
+            if not isinstance(key, str):
+                raise ContractError("provenance keys must be strings")
+            if item is not None and not isinstance(item, (str, int, float, bool)):
+                raise ContractError(f"provenance.{key} must be a JSON scalar")
+            if isinstance(item, float) and (item != item or item in (float("inf"), float("-inf"))):
+                raise ContractError(f"provenance.{key} must be finite")
+
+    result = dict(value)
+    if "provenance" in result:
+        result["provenance"] = dict(result["provenance"])
+    return result
 
 
 def _date(value: Any, field: str) -> datetime:
