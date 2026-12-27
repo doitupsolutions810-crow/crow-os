@@ -1,0 +1,16 @@
+[Unit]
+Description=Local Ollama inference engine (Docker)
+After=docker.service network-online.target
+Wants=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/avroneos-ollama start
+ExecStop=/usr/local/sbin/avroneos-ollama stop
+TimeoutStartSec=20min
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target
