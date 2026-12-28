@@ -302,6 +302,9 @@ def signed_knowledge_sync(identity: Identity, peer: dict[str, Any],
             or any(isinstance(ack.get(key), bool) or not isinstance(ack.get(key), int)
                    for key in ("received", "imported", "duplicates"))
             or ack["received"] != len(signals)
+            or any(ack[key] < 0 for key in ("received", "imported", "duplicates"))
+            or ack["imported"] > ack["received"]
+            or ack["duplicates"] > ack["received"]
             or ack["imported"] + ack["duplicates"] != ack["received"]
             or not isinstance(signature, str)
             or not Identity.verify(peer["pubkey"], ack, signature)):
