@@ -186,6 +186,87 @@ class KnowledgeSignalTests(unittest.TestCase):
         self.assertEqual((calls[0].get("raw") or {}).get("signal_ids"),
                          [self.kernel.knowledge.search("quantum lattice")[0]["id"]])
 
+    def test_agent_requires_knowledge_publish_grant_and_explicit_directive(self):
+        publisher = self.kernel.agents.create(
+            "Authorized Publisher", "Publish completed research only on request.",
+            tools=["knowledge.publish"])
+        ungranted = self.kernel.agents.create(
+            "No Publish Grant", "Do not publish shared research.")
+
+        class CapturingClient:
+            def __init__(self, reply):
+                self.reply = reply
+                self.system = ""
+                self.prompt = ""
+
+            def chat_stream(self, system, prompt, on_token=None):
+                self.system = system
+                self.prompt = prompt
+                if on_token:
+                    on_token(self.reply)
+                return self.reply
+
+        objective = (
+            "Analyze the experiment and summarize the result.\\n"
+            "knowledge publish: Quantum lattice measurement"
+        )
+        answer = (
+            "The measured lattice invariant remained stable across the tested "
+            "transformations. This is a candidate result pending independent replication."
+        )
+        allowed_client = CapturingClient(answer)
+        with patch("crow_os.runtime.OllamaClient", return_value=allowed_client):
+            allowed_job = self.kernel.run_agent(objective, publisher["id"])
+        self.assertEqual(allowed_job["status"], "completed")
+        self.assertIn("explicit capability", allowed_client.system)
+        published = self.kernel.knowledge.list_signals(limit=10)
+        self.assertEqual(len(published), 1)
+        signal = published[0]
+        self.assertEqual(signal["agent"], publisher["id"])
+        self.assertEqual(signal["title"], "Quantum lattice measurement")
+        self.assertEqual(signal["finding"], answer)
+        self.assertEqual(signal["status"], "candidate")
+        self.assertEqual(signal["ledger_seq"],
+                         self.kernel.outputs[allowed_job["job_id"]]["shared_signal"]["ledger_seq"])
+        signal_event = next(
+            entry for entry in self.kernel.ledger.read()
+            if entry.get("kind") == "knowledge.signal.published"
+            and (entry.get("raw") or {}).get("signal_id") == signal["id"]
+        )
+        self.assertEqual((signal_event.get("raw") or {}).get("job_id"),
+                         allowed_job["job_id"])
+
+        denied_client = CapturingClient(answer)
+        with patch("crow_os.runtime.OllamaClient", return_value=denied_client):
+            denied_job = self.kernel.run_agent(objective, ungranted["id"])
+        self.assertEqual(denied_job["status"], "completed")
+        self.assertEqual(len(self.kernel.knowledge.list_signals(limit=10)), 1)
+        self.assertNotIn("shared_signal", self.kernel.outputs[denied_job["job_id"]])
+
+        disabled_client = CapturingClient(answer)
+        with patch("crow_os.runtime.OllamaClient", return_value=disabled_client):
+            disabled_job = self.kernel.run_agent(
+                objective, publisher["id"], tools_enabled=False)
+        self.assertEqual(disabled_job["status"], "completed")
+        self.assertEqual(len(self.kernel.knowledge.list_signals(limit=10)), 1)
+        self.assertNotIn("shared_signal", self.kernel.outputs[disabled_job["job_id"]])
+
+    def test_agent_publish_directive_is_optional(self):
+        publisher = self.kernel.agents.create(
+            "Opt In Publisher", "Publish only when the directive is present.",
+            tools=["knowledge.publish"])
+
+        class CapturingClient:
+            def chat_stream(self, system, prompt, on_token=None):
+                if on_token:
+                    on_token("This result should stay private.")
+                return "This result should stay private."
+
+        with patch("crow_os.runtime.OllamaClient", return_value=CapturingClient()):
+            job = self.kernel.run_agent("Analyze this but do not publish.", publisher["id"])
+        self.assertEqual(job["status"], "completed")
+        self.assertEqual(self.kernel.knowledge.list_signals(), [])
+
     def test_local_api_can_publish_and_retrieve_signals(self):
         home = HomeServer(self.kernel)
         server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(home))
