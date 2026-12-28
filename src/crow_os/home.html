@@ -796,6 +796,21 @@ async function loadKnowledgeAgents(){
     $("#knowledge-status").textContent="Could not load active agents.";
   }
 }
+async function reviewKnowledgeSignal(signalId,decision){
+  const label=decision==="approved"?"approved":"rejected";
+  $("#knowledge-status").textContent="Recording "+label+" review decision…";
+  try{
+    const response=await fetch("/api/knowledge/signals/"+encodeURIComponent(signalId)+"/review",{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({decision})
+    });
+    const data=await response.json();
+    if(!response.ok) throw new Error(data.error||"Review decision failed.");
+    $("#knowledge-status").textContent="Recorded "+label+" as an append-only local-operator review event. This does not verify the scientific claim.";
+    await loadKnowledgeSignals();
+  }catch(error){
+    $("#knowledge-status").textContent=error.message||"Review service unavailable.";
+  }
+}
 async function loadKnowledgeSignals(){
   const list=$("#knowledge-list");
   list.replaceChildren();
@@ -820,6 +835,17 @@ async function loadKnowledgeSignals(){
       if(signal.job_id) card.append(el("div","signal-meta","Source run: "+signal.job_id));
       if((signal.topics||[]).length) card.append(el("div","signal-meta","Topics: "+signal.topics.join(", ")));
       if((signal.evidence||[]).length) card.append(el("div","signal-meta","Evidence: "+signal.evidence.join(" · ")));
+      if(signal.review){
+        const reviewedAt=signal.review.created_at?new Date(signal.review.created_at*1000).toLocaleString():"time unavailable";
+        card.append(el("div","signal-meta","Review: "+signal.review.decision+" · "+(signal.review.reviewed_by||"local operator")+" · "+reviewedAt));
+        if(signal.review.notes) card.append(el("div","signal-meta","Review note: "+signal.review.notes));
+      }
+      const actions=el("div","signal-actions");
+      const approve=el("button",null,"Approve"); approve.type="button"; approve.disabled=signal.status==="approved";
+      approve.addEventListener("click",()=>reviewKnowledgeSignal(signal.id,"approved"));
+      const reject=el("button",null,"Reject"); reject.type="button"; reject.disabled=signal.status==="rejected";
+      reject.addEventListener("click",()=>reviewKnowledgeSignal(signal.id,"rejected"));
+      actions.append(approve,reject); card.append(actions);
       list.append(card);
     });
   }catch(error){
