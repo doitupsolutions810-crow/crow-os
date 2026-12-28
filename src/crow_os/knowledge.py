@@ -74,22 +74,25 @@ class KnowledgeSignals:
 
     def publish(self, agent_id: str, title: str, finding: str,
                 evidence: Any = None, topics: Any = None) -> dict[str, Any]:
-        # Only an existing, active agent may publish under its identity.
-        agent = self.agents.get_for_execution(agent_id)
         title = _text(title, "title", 160)
         finding = _text(finding, "finding", 5_000, multiline=True)
         references = _evidence(evidence)
         tags = _topics(topics)
-        event = self.ledger.append("crow-os/knowledge", EVENT_KIND, {
-            "signal_id": uuid.uuid4().hex,
-            "agent": agent["id"],
-            "title": title,
-            "finding": finding,
-            "evidence": references,
-            "topics": tags,
-            # A published signal is a candidate, not an automatically trusted fact.
-            "status": "candidate",
-        })
+        # Keep identity/lifecycle validation atomic with the ledger append:
+        # a concurrent delete or pause cannot leave a signal published by
+        # an agent that ceased to be eligible before its event was recorded.
+        with self.agents.lock:
+            agent = self.agents.get_for_execution(agent_id)
+            event = self.ledger.append("crow-os/knowledge", EVENT_KIND, {
+                "signal_id": uuid.uuid4().hex,
+                "agent": agent["id"],
+                "title": title,
+                "finding": finding,
+                "evidence": references,
+                "topics": tags,
+                # A published signal is a candidate, not an automatically trusted fact.
+                "status": "candidate",
+            })
         return self._present(event)
 
     def list_signals(self, limit: int = 50, agent_id: str | None = None,
