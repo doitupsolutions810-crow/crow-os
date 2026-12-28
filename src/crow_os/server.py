@@ -258,6 +258,19 @@ def make_handler(home: HomeServer):
                     return self._json(404, {"error": str(e)})
                 self._json(200, {"agent": agent_id,
                                  "memory": home.kernel.agent_memory_read(agent_id)})
+            elif u.path == "/api/knowledge/signals":
+                from .knowledge import KnowledgeError
+                q = parse_qs(u.query)
+                try:
+                    limit = int(q.get("limit", ["50"])[0])
+                    signals = home.kernel.knowledge.list_signals(
+                        limit=limit,
+                        agent_id=q.get("agent", [None])[0],
+                        topic=q.get("topic", [None])[0])
+                except (TypeError, ValueError) as e:
+                    return self._json(400, {"error": str(e) if isinstance(e, KnowledgeError)
+                                            else "limit must be an integer"})
+                self._json(200, {"signals": signals})
             elif u.path == "/api/plugins":
                 info = home.model_info()
                 plugins = home.kernel.plugins.list(
@@ -338,6 +351,24 @@ def make_handler(home: HomeServer):
 
         def _do_POST(self):  # noqa: N802
             u = urlparse(self.path)
+            if u.path == "/api/knowledge/signals":
+                from .agents import AgentError
+                from .knowledge import KnowledgeError
+                try:
+                    payload = self._body_object()
+                    if payload is None:
+                        return
+                    signal = home.kernel.knowledge.publish(
+                        payload.get("agent"), payload.get("title"),
+                        payload.get("finding"), evidence=payload.get("evidence"),
+                        topics=payload.get("topics"))
+                except KnowledgeError as e:
+                    return self._json(400, {"error": str(e)})
+                except AgentError as e:
+                    return self._json(400, {"error": str(e)})
+                except (ValueError, json.JSONDecodeError):
+                    return self._json(400, {"error": "body must be JSON"})
+                return self._json(201, {"signal": signal})
             if u.path == "/api/agents":
                 from .agents import AgentError
                 try:
