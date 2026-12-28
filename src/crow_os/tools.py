@@ -34,7 +34,7 @@ EXCERPT_CHARS = 4_000
 TIMEOUT = 10.0
 
 TOOLS = ["net.fetch", "net.resolve", "fs.list", "fs.read", "fs.write",
-         "agent.spawn"]
+         "agent.spawn", "knowledge.read"]
 
 
 class ToolError(Exception):
