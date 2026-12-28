@@ -120,7 +120,6 @@ class KnowledgeSignals:
             events.append(entry)
         return [self._present(entry) for entry in reversed(events[-limit:])]
 
-    @staticmethod
     def search(self, query: str, limit: int = 3) -> list[dict[str, Any]]:
         """Return relevant candidate signals, most relevant then newest first."""
         query = _text(query, "query", 120)
@@ -152,6 +151,7 @@ class KnowledgeSignals:
         ranked.sort(key=lambda row: (row[0], row[1]), reverse=True)
         return [row[2] for row in ranked[:limit]]
 
+    @staticmethod
     def _present(entry: dict[str, Any]) -> dict[str, Any]:
         raw = entry.get("raw") or {}
         return {
