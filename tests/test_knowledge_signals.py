@@ -226,6 +226,7 @@ class KnowledgeSignalTests(unittest.TestCase):
         self.assertEqual(signal["title"], "Quantum lattice measurement")
         self.assertEqual(signal["finding"], answer)
         self.assertEqual(signal["status"], "candidate")
+        self.assertEqual(signal["job_id"], allowed_job["job_id"])
         self.assertEqual(signal["ledger_seq"],
                          self.kernel.outputs[allowed_job["job_id"]]["shared_signal"]["ledger_seq"])
         signal_event = next(
