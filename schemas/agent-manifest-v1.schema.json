@@ -15,8 +15,8 @@
       "type": "object",
       "required": ["shape", "color"],
       "properties": {
-        "shape": {"type": "string"},
-        "color": {"type": "string"}
+        "shape": {"type": "string", "enum": ["orbit", "lattice", "prism", "vector", "pulse", "beacon", "compass", "helix", "quartz", "circuit", "crest", "ripple", "nucleus"]},
+        "color": {"type": "string", "enum": ["frost", "copper", "ember", "amber", "solar", "jade", "aqua", "cobalt", "violet", "rose", "graphite"]}
       },
       "additionalProperties": false
     },
