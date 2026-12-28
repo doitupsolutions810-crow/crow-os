@@ -258,6 +258,19 @@ def make_handler(home: HomeServer):
                     return self._json(404, {"error": str(e)})
                 self._json(200, {"agent": agent_id,
                                  "memory": home.kernel.agent_memory_read(agent_id)})
+            elif u.path == "/api/knowledge/signals":
+                from .knowledge import KnowledgeError
+                q = parse_qs(u.query)
+                try:
+                    limit = int(q.get("limit", ["50"])[0])
+                    signals = home.kernel.knowledge.list_signals(
+                        limit=limit,
+                        agent_id=q.get("agent", [None])[0],
+                        topic=q.get("topic", [None])[0])
+                except (TypeError, ValueError) as e:
+                    return self._json(400, {"error": str(e) if isinstance(e, KnowledgeError)
+                                            else "limit must be an integer"})
+                self._json(200, {"signals": signals})
             elif u.path == "/api/plugins":
                 info = home.model_info()
                 plugins = home.kernel.plugins.list(
@@ -338,6 +351,41 @@ def make_handler(home: HomeServer):
 
         def _do_POST(self):  # noqa: N802
             u = urlparse(self.path)
+            review_prefix = "/api/knowledge/signals/"
+            if u.path.startswith(review_prefix) and u.path.endswith("/review"):
+                from .knowledge import KnowledgeError
+                signal_id = u.path[len(review_prefix):-len("/review")]
+                if not signal_id or "/" in signal_id:
+                    return self._json(404, {"error": "no such research signal"})
+                try:
+                    payload = self._body_object()
+                    if payload is None:
+                        return
+                    signal = home.kernel.knowledge.review(
+                        signal_id, payload.get("decision"), notes=payload.get("notes"))
+                except KnowledgeError as e:
+                    return self._json(400, {"error": str(e)})
+                except (ValueError, json.JSONDecodeError):
+                    return self._json(400, {"error": "body must be JSON"})
+                return self._json(200, {"signal": signal})
+            if u.path == "/api/knowledge/signals":
+                from .agents import AgentError
+                from .knowledge import KnowledgeError
+                try:
+                    payload = self._body_object()
+                    if payload is None:
+                        return
+                    signal = home.kernel.knowledge.publish(
+                        payload.get("agent"), payload.get("title"),
+                        payload.get("finding"), evidence=payload.get("evidence"),
+                        topics=payload.get("topics"))
+                except KnowledgeError as e:
+                    return self._json(400, {"error": str(e)})
+                except AgentError as e:
+                    return self._json(400, {"error": str(e)})
+                except (ValueError, json.JSONDecodeError):
+                    return self._json(400, {"error": "body must be JSON"})
+                return self._json(201, {"signal": signal})
             if u.path == "/api/agents":
                 from .agents import AgentError
                 try:
@@ -466,6 +514,59 @@ def make_handler(home: HomeServer):
                 except FederationError as e:
                     return self._json(502, {"error": str(e)})
                 return self._json(200, reply)
+            if u.path == "/api/federation/knowledge/dispatch":
+                from .federation import FederationError
+                from .knowledge import KnowledgeError
+                try:
+                    payload = self._body_object()
+                    if payload is None:
+                        return
+                    reply = home.kernel.federation_sync_knowledge(
+                        payload.get("peer"), payload.get("limit", 10))
+                except KnowledgeError as error:
+                    return self._json(400, {"error": str(error)})
+                except (ValueError, json.JSONDecodeError):
+                    return self._json(400, {"error": "body must be JSON"})
+                except FederationError as error:
+                    return self._json(502, {"error": str(error)})
+                return self._json(200, {"ack": reply})
+            if u.path == "/api/federation/knowledge/sync":
+                from .federation import FederationError, KNOWLEDGE_SYNC_TYPE, verify_knowledge_sync
+                from .knowledge import KnowledgeError
+                try:
+                    payload = self._body_object()
+                    if payload is None:
+                        return
+                    peer = verify_knowledge_sync(
+                        home.kernel.peers, payload, home.kernel.identity.name)
+                    # Validate the complete batch before consuming its replay token
+                    # or appending any imported records.
+                    batch = [home.kernel.knowledge.validate_remote_signal(item)
+                             for item in payload["signals"]]
+                    home.kernel.peers.check_replay(payload)
+                    imported = 0
+                    for signal in batch:
+                        _, created = home.kernel.knowledge.import_signal(peer["name"], signal)
+                        imported += int(created)
+                    duplicates = len(batch) - imported
+                    home.kernel.ledger.append("crow-os/kernel", "federation.knowledge.received", {
+                        "from": peer["name"], "batch_id": payload["batch_id"],
+                        "received": len(batch), "imported": imported, "duplicates": duplicates,
+                    })
+                    ack = {
+                        "from": home.kernel.identity.name, "to": peer["name"],
+                        "type": KNOWLEDGE_SYNC_TYPE, "batch_id": payload["batch_id"],
+                        "ts": int(time.time()), "received": len(batch),
+                        "imported": imported, "duplicates": duplicates,
+                    }
+                    signature = home.kernel.identity.sign(ack)
+                except KnowledgeError as error:
+                    return self._json(400, {"error": str(error)})
+                except (ValueError, json.JSONDecodeError):
+                    return self._json(400, {"error": "body must be JSON"})
+                except FederationError as error:
+                    return self._json(401, {"error": str(error)})
+                return self._json(200, {"ack": ack, "sig": signature})
             if u.path == "/api/federation/run":
                 from .federation import FederationError, verify_incoming
                 from .agents import AgentError
