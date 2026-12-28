@@ -173,7 +173,8 @@ class AgentWorker:
 
     def __init__(self, broker: Broker, workflow: Workflow, ledger: Ledger,
                  client: OllamaClient, tools: ToolRunner | None = None,
-                 spawner=None, file_tools=None, connector_call=None):
+                 spawner=None, file_tools=None, connector_call=None,
+                 knowledge_search=None):
         self.broker = broker
         self.workflow = workflow
         self.ledger = ledger
