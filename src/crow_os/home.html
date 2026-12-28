@@ -192,6 +192,7 @@
     <label class="agtool"><input type="checkbox" id="agtool-net"> 🌐 net.fetch — let it fetch pages</label>
     <label class="agtool"><input type="checkbox" id="agtool-spawn"> ⤵ agent.spawn — let it delegate to sub-agents (“delegate to &lt;agent&gt;: …”)</label>
     <label class="agtool"><input type="checkbox" id="agtool-knowledge"> 🧠 knowledge.read — search shared candidate findings on request</label>
+    <label class="agtool"><input type="checkbox" id="agtool-publish"> 📝 knowledge.publish — publish its completed finding as a candidate on request</label>
     <button id="agcreate" type="submit">Create agent</button>
     <div class="hint" id="agerr"></div>
   </form>
@@ -679,6 +680,7 @@ $("#agentform").addEventListener("submit",async e=>{ e.preventDefault();
   const _tools=[]; if($("#agtool-net").checked)_tools.push("net.fetch");
   if($("#agtool-spawn")&&$("#agtool-spawn").checked)_tools.push("agent.spawn");
   if($("#agtool-knowledge")&&$("#agtool-knowledge").checked)_tools.push("knowledge.read");
+  if($("#agtool-publish")&&$("#agtool-publish").checked)_tools.push("knowledge.publish");
   const body={name:$("#agname").value, instructions:$("#agins").value, tools:_tools,
               avatar:{shape:$("#agshape").value, color:pickedColor}};
   try{ const r=await fetch("/api/agents",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
