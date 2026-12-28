@@ -19,7 +19,7 @@ Content-Type: application/json
 }
 ```
 
-The selected agent must exist and be active. In this first UI/API version, the operator selects the agent attribution when submitting a finding; there is not yet a per-agent signing credential or an autonomous agent publishing tool. Titles are limited to 160 characters, findings to 5,000 characters, and evidence/topic lists to eight entries each. Topic tags are normalized to lowercase and constrained to a compact identifier format.
+The selected agent must exist and be active. In this first UI/API version, the operator selects the agent attribution when submitting a finding; the operator selects attribution for manual panel/API submissions. For run-based publications, the kernel derives the identity from the active agent execution and checks its explicit tool grant. Titles are limited to 160 characters, findings to 5,000 characters, and evidence/topic lists to eight entries each. Topic tags are normalized to lowercase and constrained to a compact identifier format.
 
 ## Discover
 
@@ -42,6 +42,14 @@ knowledge search: quantum lattice geometry
 The kernel checks the agent's signed `TOOL knowledge.read` capability before searching. Up to three matching signals are returned to that run as explicitly marked **untrusted candidate data**. The lookup is attested in the ledger using the query and matched signal IDs; the full finding text is not duplicated into the audit event.
 
 Agents without the grant, or runs with tools disabled, receive no shared findings. A lookup does not publish, promote, verify or modify a signal.
+
+Agent creators may separately grant `knowledge.publish`. A granted agent can publish the completed response from a run only when the operator explicitly includes a publication directive in that run objective:
+
+```text
+knowledge publish: Quantum lattice measurement
+```
+
+The kernel checks the agent's signed `TOOL knowledge.publish` capability before writing. It publishes the agent's completed response as the finding, links the signal to its originating job, and always labels it `candidate`. Only the first matching directive in a run is processed. Without the grant, with tools disabled, or without the directive, no publication occurs. Publication does not verify or promote the finding.
 
 ## Trust boundary
 
