@@ -680,7 +680,7 @@ let pickedColor="cobalt";
 let profileAgent=null;
 async function openProfile(a){
   profileAgent=a;
-  const av=$("#pf-avt"); av.className="avt big "+((a.avatar||{}).shape||"blob");
+  const av=$("#pf-avt"); av.className="avt big "+((a.avatar||{}).shape||"orbit");
   av.style.backgroundColor=AVCOLORS[(a.avatar||{}).color]||"#4d78c4";
   $("#pf-name").textContent=a.name;
   $("#pf-sub").textContent="Custom agent · model: "+(a.model||"OS default");
