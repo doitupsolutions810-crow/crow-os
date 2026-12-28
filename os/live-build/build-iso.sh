@@ -77,6 +77,46 @@ EOF
 
 mkdir -p "$CONFIG_DIR"
 cp -a "$SCRIPT_DIR/config/." "$CONFIG_DIR/"
+
+# Use live-build's supported local bootloader-template override. The previous
+# host-only /root/isolinux staging was not visible inside the chroot where the
+# Ubuntu live-build syslinux helper looks for its compatibility payload.
+BOOTLOADER_ROOT=/usr/share/live/build/bootloaders
+ISOLINUX_SOURCE="$BOOTLOADER_ROOT/isolinux"
+SYS_COMMON_SOURCE="$BOOTLOADER_ROOT/syslinux_common"
+[ -d "$ISOLINUX_SOURCE" ] || { echo "live-build isolinux templates are missing" >&2; exit 8; }
+[ -d "$SYS_COMMON_SOURCE" ] || { echo "live-build Syslinux common templates are missing" >&2; exit 8; }
+LOCAL_ISOLINUX="$CONFIG_DIR/bootloaders/isolinux"
+mkdir -p "$LOCAL_ISOLINUX"
+cp -a "$ISOLINUX_SOURCE/." "$LOCAL_ISOLINUX/"
+
+# Resolve essential bootloader symlinks to real, self-contained files. This
+# avoids dangling absolute links when live-build copies the templates into
+# the binary image and also supplies the same files in the chroot helper path.
+for asset in isolinux.bin ldlinux.c32; do
+  [ -s "$ISOLINUX_SOURCE/$asset" ] || { echo "missing live-build isolinux asset: $asset" >&2; exit 8; }
+  cp -L -- "$ISOLINUX_SOURCE/$asset" "$LOCAL_ISOLINUX/$asset"
+done
+for asset in vesamenu.c32 libcom32.c32 libgpl.c32 libmenu.c32 libutil.c32 hdt.c32; do
+  if [ -s "$SYS_COMMON_SOURCE/$asset" ]; then
+    cp -L -- "$SYS_COMMON_SOURCE/$asset" "$LOCAL_ISOLINUX/$asset"
+  elif [ -s "$ISOLINUX_SOURCE/$asset" ]; then
+    cp -L -- "$ISOLINUX_SOURCE/$asset" "$LOCAL_ISOLINUX/$asset"
+  fi
+done
+for asset in isolinux.bin vesamenu.c32 ldlinux.c32 libcom32.c32 libutil.c32 libmenu.c32 libgpl.c32; do
+  [ -s "$LOCAL_ISOLINUX/$asset" ] || { echo "local isolinux template is missing $asset" >&2; exit 8; }
+done
+
+# The Ubuntu-hosted helper also probes /root/isolinux from its chroot context.
+# Install the compatibility files through includes.chroot so they exist inside
+# the target rootfs, not just on the GitHub Actions host.
+CHROOT_ISOLINUX="$CONFIG_DIR/includes.chroot/root/isolinux"
+mkdir -p "$CHROOT_ISOLINUX"
+for asset in isolinux.bin vesamenu.c32 ldlinux.c32 libcom32.c32 libutil.c32 libmenu.c32 libgpl.c32; do
+  [ -s "$LOCAL_ISOLINUX/$asset" ] && install -m 0644 "$LOCAL_ISOLINUX/$asset" "$CHROOT_ISOLINUX/$asset"
+done
+
 mkdir -p "$CONFIG_DIR/includes.chroot/opt/avroneos/source"
 cp -a "$SOURCE_DIR/crow-os" "$CONFIG_DIR/includes.chroot/opt/avroneos/source/crow-os"
 cp -a "$SOURCE_DIR/avrone-daemon" "$CONFIG_DIR/includes.chroot/opt/avroneos/source/avrone-daemon"
@@ -111,34 +151,11 @@ lb bootstrap
 lb chroot
 
 install -d /root/isolinux
-HOST_ISOLINUX_BIN=$(find /usr/lib /usr/share -name isolinux.bin -print -quit)
-HOST_VESAMENU=$(find /usr/lib /usr/share -name vesamenu.c32 -print -quit)
-[ -n "$HOST_ISOLINUX_BIN" ] && [ -s "$HOST_ISOLINUX_BIN" ] || {
-  echo "host Syslinux isolinux.bin package payload is missing" >&2
-  exit 9
-}
-[ -n "$HOST_VESAMENU" ] && [ -s "$HOST_VESAMENU" ] || {
-  echo "host Syslinux vesamenu.c32 package payload is missing" >&2
-  exit 10
-}
-cp -L -- "$HOST_ISOLINUX_BIN" /root/isolinux/isolinux.bin
-cp -L -- "$HOST_VESAMENU" /root/isolinux/vesamenu.c32
-
-for module in ldlinux.c32 libcom32.c32 libutil.c32 menu.c32 libmenu.c32; do
-  module_path=""
-  for module_root in /usr/lib/syslinux/modules/bios /usr/lib/syslinux /usr/lib/isolinux /usr/share/syslinux; do
-    if [ -d "$module_root" ]; then
-      module_path=$(find "$module_root" -name "$module" -type f -print -quit 2>/dev/null || true)
-      [ -z "$module_path" ] || break
-    fi
-  done
-  if [ -n "$module_path" ]; then
-    cp -L -- "$module_path" "/root/isolinux/$module"
-  fi
+for asset in isolinux.bin vesamenu.c32 ldlinux.c32 libcom32.c32 libutil.c32 libmenu.c32 libgpl.c32; do
+  [ -s "$LOCAL_ISOLINUX/$asset" ] && install -m 0644 "$LOCAL_ISOLINUX/$asset" "/root/isolinux/$asset"
 done
-
 # Debian mode omits the Ubuntu bootlogo payload, while this helper still probes
-# for it. Supply a valid empty newc archive; cpio is installed on the build host.
+# for it. Supply a valid empty newc archive in both host and chroot contexts.
 (cd /tmp && printf '' | cpio -o -H newc --quiet > /root/isolinux/bootlogo)
 test -s /root/isolinux/isolinux.bin
 test -s /root/isolinux/vesamenu.c32
