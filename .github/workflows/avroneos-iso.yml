@@ -59,18 +59,42 @@ jobs:
           grep -qx "syslinux" os/live-build/config/package-lists/avroneos.list.chroot
           grep -qx "syslinux-common" os/live-build/config/package-lists/avroneos.list.chroot
           grep -qx "cpio" os/live-build/config/package-lists/avroneos.list.chroot
-          echo "Installed BIOS bootloader assets from dpkg package manifests:"
-          BOOTLOADER_FILES=$(for package in live-build isolinux syslinux-common; do dpkg -L "$package" 2>/dev/null || true; done | grep -E '/(isolinux\.bin|vesamenu\.c32|ldlinux\.c32|libcom32\.c32)$' || true)
-          printf '%s\n' "$BOOTLOADER_FILES"
-          printf '%s\n' "$BOOTLOADER_FILES" | grep -q '/isolinux\.bin$'
-          printf '%s\n' "$BOOTLOADER_FILES" | grep -q '/vesamenu\.c32$'
-          while IFS= read -r asset; do
-            [ -n "$asset" ] || continue
-            resolved=$(readlink -f "$asset" 2>/dev/null || true)
-            [ -n "$resolved" ] && [ -s "$resolved" ] || { echo "dangling bootloader asset: $asset" >&2; exit 1; }
-          done <<EOF
-          $BOOTLOADER_FILES
-          EOF
+          echo "Locating BIOS bootloader assets using the same roots as the image builder:"
+          BOOTLOADER_ROOT=/usr/share/live/build/bootloaders
+          BIOS_MODULES=/usr/lib/syslinux/modules/bios
+          find_bootloader_asset() {
+            asset="$1"
+            for candidate in \
+              "$BOOTLOADER_ROOT/isolinux/$asset" \
+              "$BOOTLOADER_ROOT/syslinux_common/$asset" \
+              "$BOOTLOADER_ROOT/syslinux/$asset" \
+              "$BIOS_MODULES/$asset" \
+              "/usr/lib/ISOLINUX/$asset" \
+              "/usr/lib/isolinux/$asset" \
+              "/usr/share/syslinux/$asset"; do
+              if [ -s "$candidate" ]; then
+                printf '%s\n' "$candidate"
+                return 0
+              fi
+            done
+            for root in "$BOOTLOADER_ROOT" /usr/lib/ISOLINUX /usr/lib/isolinux "$BIOS_MODULES" /usr/share/syslinux; do
+              [ -d "$root" ] || continue
+              candidate=$(find -L "$root" -name "$asset" -type f -print -quit 2>/dev/null || true)
+              if [ -n "$candidate" ] && [ -s "$candidate" ]; then
+                printf '%s\n' "$candidate"
+                return 0
+              fi
+            done
+            return 1
+          }
+          for asset in isolinux.bin vesamenu.c32; do
+            resolved=$(find_bootloader_asset "$asset") || {
+              echo "missing installed BIOS bootloader asset: $asset" >&2
+              exit 1
+            }
+            printf '%s -> %s\n' "$asset" "$resolved"
+            [ -s "$resolved" ] || { echo "empty bootloader asset: $resolved" >&2; exit 1; }
+          done
 
       - name: Build BIOS + UEFI hybrid image
         run: sudo sh os/live-build/build-iso.sh
