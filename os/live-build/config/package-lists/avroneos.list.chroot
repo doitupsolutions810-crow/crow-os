@@ -25,6 +25,7 @@ isolinux
 syslinux
 syslinux-common
 syslinux-utils
+grub-efi-amd64-bin
 git
 cpio
 curl
