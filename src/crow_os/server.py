@@ -351,6 +351,23 @@ def make_handler(home: HomeServer):
 
         def _do_POST(self):  # noqa: N802
             u = urlparse(self.path)
+            review_prefix = "/api/knowledge/signals/"
+            if u.path.startswith(review_prefix) and u.path.endswith("/review"):
+                from .knowledge import KnowledgeError
+                signal_id = u.path[len(review_prefix):-len("/review")]
+                if not signal_id or "/" in signal_id:
+                    return self._json(404, {"error": "no such research signal"})
+                try:
+                    payload = self._body_object()
+                    if payload is None:
+                        return
+                    signal = home.kernel.knowledge.review(
+                        signal_id, payload.get("decision"), notes=payload.get("notes"))
+                except KnowledgeError as e:
+                    return self._json(400, {"error": str(e)})
+                except (ValueError, json.JSONDecodeError):
+                    return self._json(400, {"error": "body must be JSON"})
+                return self._json(200, {"signal": signal})
             if u.path == "/api/knowledge/signals":
                 from .agents import AgentError
                 from .knowledge import KnowledgeError
