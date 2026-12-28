@@ -75,6 +75,9 @@ jobs:
           grep -Fq "grub-mkstandalone" os/live-build/build-iso.sh
           grep -Fq "platform_id=0xef" os/live-build/build-iso.sh
           grep -Fq "BOOTX64.EFI" os/live-build/build-iso.sh
+          grep -Fq '-boot_image any keep' os/live-build/build-iso.sh
+          grep -Fq '-boot_image any efi_path=/boot/grub/efi.img' os/live-build/build-iso.sh
+          grep -Fq 'count=16 status=none' os/live-build/build-iso.sh
           grep -qx "cpio" os/live-build/config/package-lists/avroneos.list.chroot
           echo "Locating BIOS bootloader assets using the same roots as the image builder:"
           BOOTLOADER_ROOT=/usr/share/live/build/bootloaders
