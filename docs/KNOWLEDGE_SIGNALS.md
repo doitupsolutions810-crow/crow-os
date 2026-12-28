@@ -49,7 +49,7 @@ Agent creators may separately grant `knowledge.publish`. A granted agent can pub
 knowledge publish: Quantum lattice measurement
 ```
 
-The kernel checks the agent's signed `TOOL knowledge.publish` capability before writing. It publishes the agent's completed response as the finding, links the signal to its originating job, and always labels it `candidate`. Only the first matching directive in a run is processed. Without the grant, with tools disabled, or without the directive, no publication occurs. Publication does not verify or promote the finding.
+The kernel checks the agent's signed `TOOL knowledge.publish` capability before writing. It publishes the agent's completed response as the finding, links the signal to its originating job, and always labels it `candidate`. The signal response and discovery API expose that source job ID for traceability. Only the first matching directive in a run is processed. Without the grant, with tools disabled, or without the directive, no publication occurs. Publication does not verify or promote the finding.
 
 ## Trust boundary
 
