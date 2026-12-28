@@ -314,18 +314,20 @@ mmd -i "$EFI_IMAGE" ::/EFI
 mmd -i "$EFI_IMAGE" ::/EFI/BOOT
 mcopy -i "$EFI_IMAGE" "$EFI_WORK/EFI/BOOT/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.EFI
 # Replay the ISO's original El Torito and system-area boot setup after all
-# file mappings, then add UEFI as a second entry. `keep` followed by a new
-# EFI bootspec replaced the catalog with UEFI-only on xorriso 1.5.6.
+# file mappings. Then close the replayed BIOS entry with "next" before adding
+# UEFI; without this boundary, xorriso applies efi_path= to the current BIOS
+# entry and writes a UEFI-only catalog (observed with xorriso 1.5.6).
 xorriso -dev "$ISO" \
   -map "$EFI_IMAGE" /boot/grub/efi.img \
   -map "$EFI_WORK/EFI" /EFI \
   -boot_image any replay \
+  -boot_image any next \
   -boot_image any efi_path=/boot/grub/efi.img \
   -commit
 
 BOOT_REPORT="$BUILD_DIR/eltorito-report.txt"
 xorriso -indev "$ISO" -report_el_torito plain > "$BOOT_REPORT" 2>&1
-grep -Eiq "BIOS|platform.*0x00|System area.*MBR" "$BOOT_REPORT" || {
+grep -Eiq "El Torito boot img.*BIOS|platform.*0x00" "$BOOT_REPORT" || {
   echo "legacy BIOS boot entry not found in El Torito report" >&2; cat "$BOOT_REPORT"; exit 5;
 }
 grep -Eiq "UEFI|platform.*0xef" "$BOOT_REPORT" || {
