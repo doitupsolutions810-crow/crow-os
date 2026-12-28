@@ -86,29 +86,76 @@ ISOLINUX_SOURCE="$BOOTLOADER_ROOT/isolinux"
 SYS_COMMON_SOURCE="$BOOTLOADER_ROOT/syslinux_common"
 SYS_MENU_SOURCE="$BOOTLOADER_ROOT/syslinux"
 BIOS_MODULES=/usr/lib/syslinux/modules/bios
-[ -d "$ISOLINUX_SOURCE" ] || { echo "live-build isolinux templates are missing" >&2; exit 8; }
 LOCAL_ISOLINUX="$CONFIG_DIR/bootloaders/isolinux"
 mkdir -p "$LOCAL_ISOLINUX"
-cp -a "$ISOLINUX_SOURCE/." "$LOCAL_ISOLINUX/"
 
-# Resolve essential bootloader symlinks to real, self-contained files. Noble's
-# live-build puts menu/module assets in bootloaders/syslinux; the Debian
-# syslinux_common directory is not present in every supported package build.
-for asset in isolinux.bin ldlinux.c32; do
-  source=""
-  for candidate in "$ISOLINUX_SOURCE/$asset" "$BIOS_MODULES/$asset"; do
-    if [ -s "$candidate" ]; then source="$candidate"; break; fi
+# Use the complete live-build ISOLINUX template when present. Some Ubuntu
+# package revisions expose only the common Syslinux template plus the separate
+# ISOLINUX and BIOS-module packages, so fall back to those templates.
+if [ -d "$ISOLINUX_SOURCE" ]; then
+  cp -a "$ISOLINUX_SOURCE/." "$LOCAL_ISOLINUX/"
+elif [ -d "$SYS_MENU_SOURCE" ]; then
+  cp -a "$SYS_MENU_SOURCE/." "$LOCAL_ISOLINUX/"
+else
+  echo "live-build Syslinux/ISOLINUX templates are missing" >&2
+  exit 8
+fi
+
+find_bootloader_asset() {
+  asset="$1"
+  for candidate in \
+    "$ISOLINUX_SOURCE/$asset" \
+    "$SYS_COMMON_SOURCE/$asset" \
+    "$SYS_MENU_SOURCE/$asset" \
+    "$BIOS_MODULES/$asset" \
+    "/usr/lib/ISOLINUX/$asset" \
+    "/usr/lib/isolinux/$asset" \
+    "/usr/share/syslinux/$asset"; do
+    if [ -s "$candidate" ]; then
+      printf '%s\\n' "$candidate"
+      return 0
+    fi
   done
-  [ -n "$source" ] || { echo "missing live-build isolinux asset: $asset" >&2; exit 8; }
+  for root in "$BOOTLOADER_ROOT" /usr/lib/ISOLINUX /usr/lib/isolinux "$BIOS_MODULES" /usr/share/syslinux; do
+    if [ -d "$root" ]; then
+      candidate=$(find -L "$root" -name "$asset" -type f -print -quit 2>/dev/null || true)
+      if [ -n "$candidate" ] && [ -s "$candidate" ]; then
+        printf '%s\\n' "$candidate"
+        return 0
+      fi
+    fi
+  done
+  return 1
+}
+
+# Resolve package symlinks to self-contained regular files in config/bootloaders.
+for asset in isolinux.bin ldlinux.c32 vesamenu.c32 libcom32.c32 libgpl.c32 libmenu.c32 libutil.c32; do
+  source=$(find_bootloader_asset "$asset") || {
+    echo "missing installed Syslinux asset: $asset" >&2
+    exit 8
+  }
   cp -L -- "$source" "$LOCAL_ISOLINUX/$asset"
 done
-for asset in vesamenu.c32 libcom32.c32 libgpl.c32 libmenu.c32 libutil.c32 hdt.c32; do
-  source=""
-  for candidate in "$SYS_COMMON_SOURCE/$asset" "$SYS_MENU_SOURCE/$asset" "$ISOLINUX_SOURCE/$asset" "$BIOS_MODULES/$asset"; do
-    if [ -s "$candidate" ]; then source="$candidate"; break; fi
-  done
+for asset in hdt.c32; do
+  source=$(find_bootloader_asset "$asset") || source=""
   if [ -n "$source" ]; then cp -L -- "$source" "$LOCAL_ISOLINUX/$asset"; fi
 done
+
+# Some Ubuntu live-build revisions package syslinux.cfg rather than
+# isolinux.cfg. ISOLINUX reads isolinux.cfg; keep the boot menu directives
+# equivalent and use the shared menu template.
+if [ ! -s "$LOCAL_ISOLINUX/isolinux.cfg" ]; then
+  if [ -s "$LOCAL_ISOLINUX/syslinux.cfg" ]; then
+    cp "$LOCAL_ISOLINUX/syslinux.cfg" "$LOCAL_ISOLINUX/isolinux.cfg"
+  else
+    cat > "$LOCAL_ISOLINUX/isolinux.cfg" <<'EOF'
+include menu.cfg
+default vesamenu.c32
+prompt 0
+timeout 50
+EOF
+  fi
+fi
 # Resolve every usable template symlink to a regular file so the local copy is
 # self-contained and cannot retain absolute links into the build host.
 find "$LOCAL_ISOLINUX" -type l -print | while IFS= read -r link; do
