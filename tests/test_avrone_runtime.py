@@ -289,6 +289,7 @@ class CrowServerBridgeTests(TestCase):
             )
         }
         crow_httpd = None
+        crow_thread = None
         try:
             os.environ["CROW_OS_AVRONE_URL"] = (
                 f"http://127.0.0.1:{remote_server.server_address[1]}")
@@ -336,8 +337,11 @@ class CrowServerBridgeTests(TestCase):
         finally:
             if crow_httpd:
                 crow_httpd.shutdown()
+                if crow_thread is not None:
+                    crow_thread.join(timeout=5)
                 crow_httpd.server_close()
             remote_server.shutdown()
+            remote_thread.join(timeout=5)
             remote_server.server_close()
             for key, value in old_env.items():
                 if value is None:
