@@ -134,11 +134,17 @@ for asset in isolinux.bin ldlinux.c32 vesamenu.c32 libcom32.c32 libgpl.c32 libme
     echo "missing installed Syslinux asset: $asset" >&2
     exit 8
   }
+  # The copied live-build template may contain a dangling symlink at the
+  # destination; unlink it before writing the resolved regular-file payload.
+  rm -f -- "$LOCAL_ISOLINUX/$asset"
   cp -L -- "$source" "$LOCAL_ISOLINUX/$asset"
 done
 for asset in hdt.c32; do
   source=$(find_bootloader_asset "$asset") || source=""
-  if [ -n "$source" ]; then cp -L -- "$source" "$LOCAL_ISOLINUX/$asset"; fi
+  if [ -n "$source" ]; then
+    rm -f -- "$LOCAL_ISOLINUX/$asset"
+    cp -L -- "$source" "$LOCAL_ISOLINUX/$asset"
+  fi
 done
 
 # Some Ubuntu live-build revisions package syslinux.cfg rather than
