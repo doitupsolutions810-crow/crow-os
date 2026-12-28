@@ -53,7 +53,7 @@ jobs:
           test "$(grep '^DEBIAN_SUITE=' os/live-build/sources.lock | cut -d= -f2)" = "trixie"
           test "$(grep '^ARCHITECTURE=' os/live-build/sources.lock | cut -d= -f2)" = "amd64"
           grep -Fq -- "--initsystem systemd" os/live-build/build-iso.sh
-          grep -Fq 'config/bootloaders/isolinux' os/live-build/build-iso.sh
+          grep -Fq 'LOCAL_ISOLINUX="$CONFIG_DIR/bootloaders/isolinux"' os/live-build/build-iso.sh
           grep -Fq 'includes.chroot/root/isolinux' os/live-build/build-iso.sh
           grep -qx "isolinux" os/live-build/config/package-lists/avroneos.list.chroot
           grep -qx "syslinux" os/live-build/config/package-lists/avroneos.list.chroot
