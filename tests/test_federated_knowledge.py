@@ -12,7 +12,8 @@ from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
 from crow_os.federation import (
-    FederationError, Identity, KNOWLEDGE_SYNC_TYPE, verify_knowledge_sync,
+    FederationError, Identity, KNOWLEDGE_SYNC_TYPE, signed_knowledge_sync,
+    verify_knowledge_sync,
 )
 from crow_os.runtime import Kernel
 from crow_os.server import HomeServer, make_handler
@@ -120,6 +121,34 @@ class FederatedKnowledgeTests(unittest.TestCase):
         stale = {**stale_body, "sig": self.sender.identity.sign(stale_body)}
         with self.assertRaisesRegex(FederationError, "stale"):
             verify_knowledge_sync(self.receiver.peers, stale, "home-b")
+
+    def test_sender_rejects_signed_acknowledgements_with_negative_counts(self):
+        class Response:
+            def __init__(self, body):
+                self.body = body
+            def __enter__(self):
+                return self
+            def __exit__(self, *_args):
+                return False
+            def read(self, _limit=-1):
+                return self.body
+
+        def fake_urlopen(request, timeout):
+            request_body = json.loads(request.data)
+            ack = {
+                "from": "home-b", "to": "home-a",
+                "type": KNOWLEDGE_SYNC_TYPE,
+                "batch_id": request_body["batch_id"], "ts": int(time.time()),
+                "received": 0, "imported": -1, "duplicates": 1,
+            }
+            return Response(json.dumps({
+                "ack": ack, "sig": self.receiver.identity.sign(ack),
+            }).encode())
+
+        peer = self.sender.peers.get("home-b")
+        with patch("crow_os.federation.urllib.request.urlopen", side_effect=fake_urlopen):
+            with self.assertRaisesRegex(FederationError, "acknowledgement"):
+                signed_knowledge_sync(self.sender.identity, peer, [])
 
     def test_bad_batch_is_rejected_before_replay_storage_or_import(self):
         body = {
