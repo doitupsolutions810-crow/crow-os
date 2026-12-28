@@ -514,6 +514,59 @@ def make_handler(home: HomeServer):
                 except FederationError as e:
                     return self._json(502, {"error": str(e)})
                 return self._json(200, reply)
+            if u.path == "/api/federation/knowledge/dispatch":
+                from .federation import FederationError
+                from .knowledge import KnowledgeError
+                try:
+                    payload = self._body_object()
+                    if payload is None:
+                        return
+                    reply = home.kernel.federation_sync_knowledge(
+                        payload.get("peer"), payload.get("limit", 10))
+                except (ValueError, json.JSONDecodeError):
+                    return self._json(400, {"error": "body must be JSON"})
+                except KnowledgeError as error:
+                    return self._json(400, {"error": str(error)})
+                except FederationError as error:
+                    return self._json(502, {"error": str(error)})
+                return self._json(200, {"ack": reply})
+            if u.path == "/api/federation/knowledge/sync":
+                from .federation import FederationError, KNOWLEDGE_SYNC_TYPE, verify_knowledge_sync
+                from .knowledge import KnowledgeError
+                try:
+                    payload = self._body_object()
+                    if payload is None:
+                        return
+                    peer = verify_knowledge_sync(
+                        home.kernel.peers, payload, home.kernel.identity.name)
+                    # Validate the complete batch before consuming its replay token
+                    # or appending any imported records.
+                    batch = [home.kernel.knowledge.validate_remote_signal(item)
+                             for item in payload["signals"]]
+                    home.kernel.peers.check_replay(payload)
+                    imported = 0
+                    for signal in batch:
+                        _, created = home.kernel.knowledge.import_signal(peer["name"], signal)
+                        imported += int(created)
+                    duplicates = len(batch) - imported
+                    home.kernel.ledger.append("crow-os/kernel", "federation.knowledge.received", {
+                        "from": peer["name"], "batch_id": payload["batch_id"],
+                        "received": len(batch), "imported": imported, "duplicates": duplicates,
+                    })
+                    ack = {
+                        "from": home.kernel.identity.name, "to": peer["name"],
+                        "type": KNOWLEDGE_SYNC_TYPE, "batch_id": payload["batch_id"],
+                        "ts": int(time.time()), "received": len(batch),
+                        "imported": imported, "duplicates": duplicates,
+                    }
+                    signature = home.kernel.identity.sign(ack)
+                except (ValueError, json.JSONDecodeError):
+                    return self._json(400, {"error": "body must be JSON"})
+                except KnowledgeError as error:
+                    return self._json(400, {"error": str(error)})
+                except FederationError as error:
+                    return self._json(401, {"error": str(error)})
+                return self._json(200, {"ack": ack, "sig": signature})
             if u.path == "/api/federation/run":
                 from .federation import FederationError, verify_incoming
                 from .agents import AgentError
