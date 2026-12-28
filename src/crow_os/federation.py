@@ -39,6 +39,7 @@ import re
 import threading
 import time
 import urllib.request
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +50,8 @@ PEERS_FILE = "/system/peers.json"
 SEEN_FILE = "/system/federation-seen.json"
 MAX_PEERS = 32
 MAX_SKEW = 120  # seconds
+KNOWLEDGE_SYNC_TYPE = "crow-knowledge-sync/1"
+MAX_KNOWLEDGE_SYNC_SIGNALS = 10
 
 
 class FederationError(Exception):
@@ -252,6 +255,95 @@ def signed_dispatch(identity: Identity, peer: dict[str, Any],
         raise FederationError(f"peer refused ({e.code}): {detail}") from None
     except Exception as e:  # noqa: BLE001 - unreachable, DNS, timeout
         raise FederationError(f"peer unreachable: {e}") from None
+
+
+def signed_knowledge_sync(identity: Identity, peer: dict[str, Any],
+                          signals: list[dict[str, Any]],
+                          timeout: float = 20.0) -> dict[str, Any]:
+    """Send a bounded signed research batch and verify the peer's acknowledgement."""
+    if not isinstance(signals, list) or len(signals) > MAX_KNOWLEDGE_SYNC_SIGNALS:
+        raise FederationError("knowledge batch must contain at most 10 signals")
+    body = {
+        "from": identity.name, "to": peer["name"],
+        "type": KNOWLEDGE_SYNC_TYPE, "ts": int(time.time()),
+        "batch_id": uuid.uuid4().hex, "signals": signals,
+    }
+    payload = {**body, "sig": identity.sign(body)}
+    request = urllib.request.Request(
+        peer["url"] + "/api/federation/knowledge/sync", method="POST",
+        data=json.dumps(payload, separators=(",", ":")).encode(),
+        headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            raw = response.read(64 * 1024 + 1)
+        if len(raw) > 64 * 1024:
+            raise FederationError("peer acknowledgement is too large")
+        reply = json.loads(raw.decode())
+    except urllib.error.HTTPError as error:
+        try:
+            detail = json.loads(error.read(4096).decode()).get("error", "")
+        except Exception:  # noqa: BLE001
+            detail = ""
+        raise FederationError(f"peer refused ({error.code}): {detail}") from None
+    except FederationError:
+        raise
+    except Exception as error:  # noqa: BLE001 - DNS, timeout, malformed response
+        raise FederationError(f"peer unreachable or response invalid: {error}") from None
+    if not isinstance(reply, dict) or not isinstance(reply.get("ack"), dict):
+        raise FederationError("peer acknowledgement is malformed")
+    ack, signature = reply["ack"], reply.get("sig")
+    if (ack.get("from") != peer["name"] or ack.get("to") != identity.name
+            or ack.get("type") != KNOWLEDGE_SYNC_TYPE
+            or ack.get("batch_id") != body["batch_id"]
+            or isinstance(ack.get("ts"), bool)
+            or not isinstance(ack.get("ts"), (int, float))
+            or not math.isfinite(ack["ts"])
+            or abs(time.time() - float(ack["ts"])) > MAX_SKEW
+            or any(isinstance(ack.get(key), bool) or not isinstance(ack.get(key), int)
+                   for key in ("received", "imported", "duplicates"))
+            or ack["received"] != len(signals)
+            or any(ack[key] < 0 for key in ("received", "imported", "duplicates"))
+            or ack["imported"] > ack["received"]
+            or ack["duplicates"] > ack["received"]
+            or ack["imported"] + ack["duplicates"] != ack["received"]
+            or not isinstance(signature, str)
+            or not Identity.verify(peer["pubkey"], ack, signature)):
+        raise FederationError("peer acknowledgement signature or contract is invalid")
+    return ack
+
+
+def verify_knowledge_sync(peers: PeerStore, payload: dict[str, Any],
+                          recipient_name: str) -> dict[str, Any]:
+    """Verify peer, recipient, bounded batch, timestamp and signature before import."""
+    if not isinstance(payload, dict):
+        raise FederationError("body must be an object")
+    signature = payload.get("sig")
+    body = {key: value for key, value in payload.items() if key != "sig"}
+    for field in ("from", "to", "type", "ts", "batch_id", "signals"):
+        if field not in body:
+            raise FederationError(f"missing field: {field}")
+    for field in ("from", "to", "type", "batch_id"):
+        if not isinstance(body[field], str) or not body[field].strip():
+            raise FederationError(f"field must be a non-empty string: {field}")
+    if body["type"] != KNOWLEDGE_SYNC_TYPE:
+        raise FederationError("unsupported knowledge sync type")
+    if body["to"] != recipient_name:
+        raise FederationError("knowledge sync recipient does not match this home")
+    if not re.fullmatch(r"[0-9a-f]{32}", body["batch_id"]):
+        raise FederationError("knowledge sync batch id is invalid")
+    ts = body["ts"]
+    if isinstance(ts, bool) or not isinstance(ts, (int, float)) or not math.isfinite(ts):
+        raise FederationError("knowledge sync timestamp must be a finite number")
+    if abs(time.time() - float(ts)) > MAX_SKEW:
+        raise FederationError("stale or future knowledge sync timestamp")
+    if not isinstance(body["signals"], list) or len(body["signals"]) > MAX_KNOWLEDGE_SYNC_SIGNALS:
+        raise FederationError("knowledge batch must contain at most 10 signals")
+    if not isinstance(signature, str):
+        raise FederationError("signature does not verify")
+    peer = peers.get(body["from"])
+    if not Identity.verify(peer["pubkey"], body, signature):
+        raise FederationError("signature does not verify")
+    return peer
 
 
 def verify_incoming(peers: PeerStore, payload: dict[str, Any]) -> dict[str, Any]:

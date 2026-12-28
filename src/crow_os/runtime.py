@@ -24,9 +24,11 @@ from .plugins import PluginRegistry
 from .routines import RoutineStore
 from .connectors import ConnectorRegistry
 from .federation import (FederationError, Identity, PeerStore,
-                         signed_dispatch, _slug as _slug_name)
+                         signed_dispatch, signed_knowledge_sync,
+                         _slug as _slug_name)
 from .fs import CrowFS
 from .ledger import Ledger
+from .knowledge import KnowledgeSignals
 from .signers import HmacSigner
 from .llm import DEFAULT_BASE, DEFAULT_MODEL, OllamaClient, resolve_model
 from .workflow import Workflow
@@ -114,6 +116,7 @@ class Kernel:
         self.outputs: dict[str, dict[str, str]] = {}  # job_id -> plan/artifact (for the Home Screen code view)
         self.fs = CrowFS(home)  # the OS file system (<home>/fs)
         self.agents = AgentRegistry(self.fs)  # user-created agents
+        self.knowledge = KnowledgeSignals(self.agents, self.ledger)  # shared, ledger-backed research signals
         self.devices = DeviceRegistry(self.fs)  # hosting devices
         self.plugins = PluginRegistry(self.fs)  # connect-apps catalog
         self.routines = RoutineStore(self.fs)  # scheduled agent runs
@@ -362,11 +365,26 @@ class Kernel:
             # the gate is checked BEFORE the connector is touched
             self.broker.authorize(cap, "TOOL", tool)
             return self.connectors.call(tool)
+        knowledge_search = None
+        if tools_enabled and "knowledge.read" in (agent.get("tools") or []):
+            def knowledge_search(query: str):
+                # The broker grant is checked before the shared ledger is read.
+                self.broker.authorize(cap, "TOOL", "knowledge.read")
+                return self.knowledge.search(query, limit=3)
+        knowledge_publish = None
+        if tools_enabled and "knowledge.publish" in (agent.get("tools") or []):
+            def knowledge_publish(title: str, finding: str, source_job_id: str):
+                # The agent's signed tool grant is checked before writing the shared ledger.
+                self.broker.authorize(cap, "TOOL", "knowledge.publish")
+                return self.knowledge.publish(
+                    agent_id, title, finding, source_job_id=source_job_id)
         worker = AgentWorker(self.broker, self.workflow, self.ledger,
                              client, tools=tools, spawner=spawner,
                              file_tools=file_tools,
                              connector_call=connector_call
-                             if tools_enabled else None)
+                             if tools_enabled else None,
+                             knowledge_search=knowledge_search,
+                             knowledge_publish=knowledge_publish)
         if job_id is None:
             job_id = self.workflow.create_job(
                 objective, chain=[agent_id, "governance"])
@@ -673,6 +691,21 @@ class Kernel:
             "remote_job_id": reply.get("job", {}).get("job_id"),
             "status": reply.get("job", {}).get("status")})
         return reply
+
+    def federation_sync_knowledge(self, peer_name: str, limit: int = 10) -> dict[str, Any]:
+        """Explicitly send this home's original research publications to one peer."""
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 10:
+            raise FederationError("knowledge sync limit must be an integer from 1 to 10")
+        peer = self.peers.get(peer_name)
+        signals = self.knowledge.export_signals(limit=limit)
+        acknowledgement = signed_knowledge_sync(self.identity, peer, signals)
+        self.ledger.append("crow-os/kernel", "federation.knowledge.dispatched", {
+            "peer": peer["name"], "batch_id": acknowledgement["batch_id"],
+            "sent": acknowledgement["received"], "imported": acknowledgement["imported"],
+            "duplicates": acknowledgement["duplicates"],
+            "signal_ids": [signal["id"] for signal in signals],
+        })
+        return acknowledgement
 
     def federation_receive(
         self,
