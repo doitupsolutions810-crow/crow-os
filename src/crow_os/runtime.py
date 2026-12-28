@@ -27,6 +27,7 @@ from .federation import (FederationError, Identity, PeerStore,
                          signed_dispatch, _slug as _slug_name)
 from .fs import CrowFS
 from .ledger import Ledger
+from .knowledge import KnowledgeSignals
 from .signers import HmacSigner
 from .llm import DEFAULT_BASE, DEFAULT_MODEL, OllamaClient, resolve_model
 from .workflow import Workflow
@@ -114,6 +115,7 @@ class Kernel:
         self.outputs: dict[str, dict[str, str]] = {}  # job_id -> plan/artifact (for the Home Screen code view)
         self.fs = CrowFS(home)  # the OS file system (<home>/fs)
         self.agents = AgentRegistry(self.fs)  # user-created agents
+        self.knowledge = KnowledgeSignals(self.agents, self.ledger)  # shared, ledger-backed research signals
         self.devices = DeviceRegistry(self.fs)  # hosting devices
         self.plugins = PluginRegistry(self.fs)  # connect-apps catalog
         self.routines = RoutineStore(self.fs)  # scheduled agent runs
