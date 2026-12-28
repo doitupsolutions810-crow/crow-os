@@ -1,6 +1,6 @@
-"""Connect apps (v0.11) — the plugin catalog, modeled on the Grok Bot
-app's Connect apps page: category sections, one-line descriptions,
-Connect buttons, a connected count.
+"""Connect apps (v0.11) — Crow OS's native catalog of local capabilities
+and optional connectors, grouped with concise descriptions and honest
+connection states for built-in, verified, or operator-asserted integrations.
 
 Honesty rules, same as devices: a plugin's state is either
 *verified* (Crow OS can check it itself — the built-in governed

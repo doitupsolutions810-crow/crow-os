@@ -37,16 +37,38 @@ MAX_NAME = 60
 MAX_INSTRUCTIONS = 4000
 RESERVED = {"debugger", "coder", "tester", "governance", "kernel", "squad"}
 
-# The Create-a-Bot sheet from the Grok Bot app: a grid of blob shapes
-# and a row of colors. Agents carry both, rendered everywhere they
-# appear (rail, chat header, profile).
-AVATAR_SHAPES = ["blob", "round", "square", "tall", "wide", "drop",
-                 "diamond", "ring", "pill", "star", "hex", "wave", "egg"]
-AVATAR_COLORS = {"white": "#f5f5f5", "brown": "#8d6e63", "red": "#ef5350",
-                 "orange": "#ff7a1a", "yellow": "#ffd54f", "green": "#66bb6a",
-                 "teal": "#26a69a", "blue": "#42a5f5", "purple": "#ab47bc",
-                 "pink": "#ec407a", "gray": "#9e9e9e"}
-DEFAULT_AVATAR = {"shape": "blob", "color": "orange"}
+# Original Crow glyph vocabulary. Older profile values are accepted as aliases
+# and resolved at read time; no saved agent manifest is rewritten by this adapter.
+AVATAR_SHAPES = [
+    "orbit", "lattice", "prism", "vector", "pulse", "beacon", "compass",
+    "helix", "quartz", "circuit", "crest", "ripple", "nucleus",
+]
+AVATAR_COLORS = {
+    "frost": "#d9e8f2", "copper": "#c47b56", "ember": "#e65c4b",
+    "amber": "#dca43b", "solar": "#f2cf57", "jade": "#40967f",
+    "aqua": "#39aebb", "cobalt": "#4d78c4", "violet": "#8a6bc0",
+    "rose": "#cf7397", "graphite": "#66717f",
+}
+LEGACY_AVATAR_SHAPES = {
+    "blob": "nucleus", "round": "orbit", "square": "lattice",
+    "tall": "beacon", "wide": "ripple", "drop": "prism",
+    "diamond": "quartz", "ring": "compass", "pill": "vector",
+    "star": "crest", "hex": "circuit", "wave": "helix", "egg": "pulse",
+}
+LEGACY_AVATAR_COLORS = {
+    "white": "frost", "brown": "copper", "red": "ember",
+    "orange": "amber", "yellow": "solar", "green": "jade",
+    "teal": "aqua", "blue": "cobalt", "purple": "violet",
+    "pink": "rose", "gray": "graphite",
+}
+DEFAULT_AVATAR = {"shape": "orbit", "color": "cobalt"}
+
+
+def _normalize_avatar_value(value: object, aliases: dict[str, str], allowed: list[str], default: str) -> str:
+    if not isinstance(value, str):
+        return default
+    value = aliases.get(value, value)
+    return value if value in allowed else default
 
 
 class AgentError(Exception):
@@ -166,11 +188,17 @@ class AgentRegistry:
         shape = avatar.get("shape")
         color = avatar.get("color")
         if shape is not None:
-            if not isinstance(shape, str) or shape not in AVATAR_SHAPES:
+            if not isinstance(shape, str):
+                raise AgentError(f"unknown avatar shape {shape!r}")
+            shape = LEGACY_AVATAR_SHAPES.get(shape, shape)
+            if shape not in AVATAR_SHAPES:
                 raise AgentError(f"unknown avatar shape {shape!r}")
             look["shape"] = shape
         if color is not None:
-            if not isinstance(color, str) or color not in AVATAR_COLORS:
+            if not isinstance(color, str):
+                raise AgentError(f"unknown avatar color {color!r}")
+            color = LEGACY_AVATAR_COLORS.get(color, color)
+            if color not in AVATAR_COLORS:
                 raise AgentError(f"unknown avatar color {color!r}")
             look["color"] = color
 
@@ -243,9 +271,12 @@ class AgentRegistry:
         if not isinstance(avatar, dict):
             avatar = dict(DEFAULT_AVATAR)
         else:
-            avatar = dict(DEFAULT_AVATAR) | {
-                "shape": avatar.get("shape") if avatar.get("shape") in AVATAR_SHAPES else DEFAULT_AVATAR["shape"],
-                "color": avatar.get("color") if avatar.get("color") in AVATAR_COLORS else DEFAULT_AVATAR["color"],
+            # Resolve legacy values in memory only. Existing profile JSON is untouched.
+            avatar = {
+                "shape": _normalize_avatar_value(avatar.get("shape"), LEGACY_AVATAR_SHAPES,
+                                                 AVATAR_SHAPES, DEFAULT_AVATAR["shape"]),
+                "color": _normalize_avatar_value(avatar.get("color"), LEGACY_AVATAR_COLORS,
+                                                 list(AVATAR_COLORS), DEFAULT_AVATAR["color"]),
             }
         manifest_version = raw.get("manifest_version", 1)
         if not isinstance(manifest_version, int) or isinstance(manifest_version, bool) or manifest_version != 1:

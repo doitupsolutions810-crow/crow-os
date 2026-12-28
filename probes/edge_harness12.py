@@ -37,9 +37,9 @@ def y1():
         except AgentError: refused += 1
     k2 = Kernel(home)
     a2 = k2.agents.get(a["id"])
-    return (a2["avatar"] == {"shape": "star", "color": "teal"}
-            and b["avatar"] == {"shape": "blob", "color": "orange"}
-            and refused == 2), "avatar validated, defaulted (blob/orange), persisted"
+    return (a2["avatar"] == {"shape": "crest", "color": "aqua"}
+            and b["avatar"] == {"shape": "orbit", "color": "cobalt"}
+            and refused == 2), "legacy avatar aliases normalize to Crow glyphs; default and persistence verified"
 
 def y2():
     home = tmp(); k = Kernel(home)
