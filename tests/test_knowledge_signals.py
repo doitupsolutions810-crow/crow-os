@@ -26,7 +26,7 @@ def test_publish_is_signed_provenance_preserving_and_does_not_mutate_private_mem
     signal = kernel.knowledge.publish(
         first["id"],
         "A measurable lattice invariant",
-        "The observed invariant is stable across the tested transformations.\\n"
+        "The observed invariant is stable across the tested transformations.\n"
         "The claim remains a candidate pending independent reproduction.",
         evidence=["lab-note:round-4", "dataset:sample-17"],
         topics=["Lattice", "geometry"],
@@ -64,14 +64,14 @@ def test_paused_agent_cannot_publish(tmp_path):
     assert kernel.knowledge.list_signals() == []
 
 
-@pytest.mark.parametrize("title", [None, "", "x" * 161, "bad\\x00title"])
+@pytest.mark.parametrize("title", [None, "", "x" * 161, "bad\x00title"])
 def test_invalid_titles_are_rejected(tmp_path, title):
     kernel, first, _ = _kernel(tmp_path)
     with pytest.raises(KnowledgeError):
         kernel.knowledge.publish(first["id"], title, "A valid finding.")
 
 
-@pytest.mark.parametrize("finding", [None, "", "x" * 5001, "bad\\x00finding"])
+@pytest.mark.parametrize("finding", [None, "", "x" * 5001, "bad\x00finding"])
 def test_invalid_findings_are_rejected(tmp_path, finding):
     kernel, first, _ = _kernel(tmp_path)
     with pytest.raises(KnowledgeError):
