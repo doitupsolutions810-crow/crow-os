@@ -614,3 +614,10 @@ exposure everywhere. With fire_routine fixed, every
 validate -> attest -> run path in the kernel (federation,
 spawn, fleet, HTTP spawn, routines) now uses the captured-
 definition pattern.
+
+
+## Brand-independence remediation — original Crow agent identity
+
+The v0.11 entry above records an earlier visual reference used while building the agent workspace. That reference is historical context, not the specification for the shipped identity. Crow OS now uses its own geometric glyph vocabulary, its own color palette and original CSS composition. The former face-like eye treatment and copied shape/color selector have been removed.
+
+Existing agent manifests are not rewritten. Old avatar shape and color identifiers are resolved through read-time compatibility aliases, so saved profiles remain usable while the interface displays the original Crow visual system. New manifests are constrained by the current schema vocabulary. This is a product-design remediation; it does not alter agent permissions, IDs, memories, conversations or execution policy.
