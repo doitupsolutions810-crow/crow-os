@@ -233,7 +233,6 @@ lb config \
   --mirror-chroot "http://deb.debian.org/debian" \
   --mirror-binary "http://deb.debian.org/debian" \
   --binary-images iso-hybrid \
-  --bootloaders "syslinux grub-efi" \
   --archive-areas "main contrib non-free non-free-firmware" \
   --security false \
   --bootappend-live "boot=live components persistence persistence-label=AVRONE_PERSIST" \
@@ -280,6 +279,46 @@ lb binary
 ISO=$(find "$BUILD_DIR" -maxdepth 1 -type f -name "*.hybrid.iso" -print -quit)
 [ -n "$ISO" ] || ISO=$(find "$BUILD_DIR" -maxdepth 1 -type f -name "*.iso" -print -quit)
 [ -n "$ISO" ] && [ -s "$ISO" ] || { echo "live-build completed without an ISO artifact" >&2; exit 4; }
+
+# Ubuntu 24.04 ships an older live-build that does not support the newer
+# --bootloaders option. Keep its proven Syslinux BIOS path, then add a standalone
+# GRUB EFI system image as a second El Torito entry using xorriso.
+command -v grub-mkstandalone >/dev/null 2>&1 || { echo "grub-mkstandalone is required for UEFI boot" >&2; exit 12; }
+command -v mkfs.vfat >/dev/null 2>&1 || { echo "mkfs.vfat is required for UEFI boot" >&2; exit 12; }
+command -v mmd >/dev/null 2>&1 || { echo "mtools mmd is required for UEFI boot" >&2; exit 12; }
+command -v mcopy >/dev/null 2>&1 || { echo "mtools mcopy is required for UEFI boot" >&2; exit 12; }
+
+EFI_WORK="$BUILD_DIR/efi-work"
+EFI_IMAGE="$BUILD_DIR/efi.img"
+mkdir -p "$EFI_WORK/EFI/BOOT"
+cat > "$EFI_WORK/grub.cfg" <<'EOF'
+search --no-floppy --file --set=root /live/filesystem.squashfs
+set default=0
+set timeout=5
+menuentry "AvroneOS Live" {
+  linux /live/vmlinuz boot=live components persistence persistence-label=AVRONE_PERSIST quiet
+  initrd /live/initrd.img
+}
+EOF
+grub-mkstandalone \
+  --format=x86_64-efi \
+  --output="$EFI_WORK/EFI/BOOT/BOOTX64.EFI" \
+  --locales="" \
+  --fonts="" \
+  --themes="" \
+  --modules="part_gpt part_msdos fat iso9660 search search_fs_file linux normal configfile gzio all_video efi_gop" \
+  "boot/grub/grub.cfg=$EFI_WORK/grub.cfg"
+dd if=/dev/zero of="$EFI_IMAGE" bs=1M count=16 status=none
+mkfs.vfat -F 16 -n AVROEFI "$EFI_IMAGE" >/dev/null
+mmd -i "$EFI_IMAGE" ::/EFI ::/EFI/BOOT
+mcopy -i "$EFI_IMAGE" "$EFI_WORK/EFI/BOOT/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.EFI
+xorriso -dev "$ISO" \
+  -map "$EFI_IMAGE" /boot/grub/efi.img \
+  -boot_image any next \
+  -boot_image any bin_path=/boot/grub/efi.img \
+  -boot_image any platform_id=0xef \
+  -boot_image any emul_type=no_emulation \
+  -commit
 
 BOOT_REPORT="$BUILD_DIR/eltorito-report.txt"
 xorriso -indev "$ISO" -report_el_torito plain > "$BOOT_REPORT" 2>&1
