@@ -59,11 +59,18 @@ jobs:
           grep -qx "syslinux" os/live-build/config/package-lists/avroneos.list.chroot
           grep -qx "syslinux-common" os/live-build/config/package-lists/avroneos.list.chroot
           grep -qx "cpio" os/live-build/config/package-lists/avroneos.list.chroot
-          echo "Installed BIOS bootloader assets:"
-          find -L /usr/share/live/build/bootloaders /usr/lib/ISOLINUX /usr/lib/isolinux /usr/lib/syslinux/modules/bios /usr/share/syslinux -type f \\
-            \\( -name isolinux.bin -o -name vesamenu.c32 -o -name ldlinux.c32 -o -name libcom32.c32 \\) -print 2>/dev/null || true
-          test -n "$(find -L /usr/share/live/build/bootloaders /usr/lib/ISOLINUX /usr/lib/isolinux -name isolinux.bin -type f -print -quit 2>/dev/null)"
-          test -n "$(find -L /usr/share/live/build/bootloaders /usr/lib/syslinux/modules/bios -name vesamenu.c32 -type f -print -quit 2>/dev/null)"
+          echo "Installed BIOS bootloader assets from dpkg package manifests:"
+          BOOTLOADER_FILES=$(for package in live-build isolinux syslinux-common; do dpkg -L "$package" 2>/dev/null || true; done | grep -E '/(isolinux\\.bin|vesamenu\\.c32|ldlinux\\.c32|libcom32\\.c32)$' || true)
+          printf '%s\\n' "$BOOTLOADER_FILES"
+          printf '%s\\n' "$BOOTLOADER_FILES" | grep -q '/isolinux\\.bin$'
+          printf '%s\\n' "$BOOTLOADER_FILES" | grep -q '/vesamenu\\.c32$'
+          while IFS= read -r asset; do
+            [ -n "$asset" ] || continue
+            resolved=$(readlink -f "$asset" 2>/dev/null || true)
+            [ -n "$resolved" ] && [ -s "$resolved" ] || { echo "dangling bootloader asset: $asset" >&2; exit 1; }
+          done <<EOF
+          $BOOTLOADER_FILES
+          EOF
 
       - name: Build BIOS + UEFI hybrid image
         run: sudo sh os/live-build/build-iso.sh
