@@ -43,7 +43,11 @@ class Rebinding(unittest.TestCase):
         if not hasattr(tools, "_pinned_create_connection"):
             self.fail("no connect-time address check (DNS rebinding window)")
         srv = ThreadingHTTPServer(("127.0.0.1", 0), Hit)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        srv_thread = threading.Thread(target=srv.serve_forever, daemon=True)
+        srv_thread.start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv_thread.join, 5)
+        self.addCleanup(srv.shutdown)
         port = srv.server_address[1]
         real = socket.getaddrinfo
         calls = {"n": 0}
@@ -66,7 +70,6 @@ class Rebinding(unittest.TestCase):
                 mock.patch("socket.getaddrinfo", fake):
             with self.assertRaises(tools.ToolError):
                 runner.fetch(f"http://rebind.test:{port}/")
-        srv.shutdown()
         self.assertEqual(Hit.hits, 0, "loopback server was reached")
 
     def test_blocked_ranges(self):
@@ -130,7 +133,11 @@ class Handler500(unittest.TestCase):
         from crow_os.server import HomeServer, make_handler
         home = HomeServer(Kernel(Path(tempfile.mkdtemp())))
         httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(home))
-        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        http_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        http_thread.start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(http_thread.join, 5)
+        self.addCleanup(httpd.shutdown)
         op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         with mock.patch.object(home.kernel.agents, "list", side_effect=RuntimeError("boom")):
             try:
@@ -142,7 +149,6 @@ class Handler500(unittest.TestCase):
                 self.assertNotIn("boom", json.dumps(body))
             except Exception as e:  # noqa: BLE001
                 code = repr(e)
-        httpd.shutdown()
         self.assertEqual(code, 500)
 
 

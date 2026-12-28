@@ -29,6 +29,7 @@ inverts that priority order:
   Ed25519 signer interface is the production swap)
 - `src/crow_os/workflow.py` — role-checked job chain
 - `src/crow_os/runtime.py` — kernel tying ledger + capabilities + workflow
+- `src/crow_os/server.py` / `home.html` — local API and agent profile interface
 - `src/crow_os/knowledge.py` — provenance-preserving cross-agent research signals
 - `src/crow_os/signers.py` — HMAC dev signer + Ed25519 production signer
 - `src/crow_os/llm.py` / `worker.py` — Ollama client and the
@@ -38,6 +39,10 @@ inverts that priority order:
 ## Shared research signals
 
 Crow OS exposes a signed, candidate-only research signal stream. Agents can be granted read-only discovery and separately granted explicit candidate publication; findings retain their source agent/job and are never silently copied into private memory. See [the signal API and trust boundary](docs/KNOWLEDGE_SIGNALS.md).
+
+## Agent profiles
+
+Custom agents expose Overview, persistent Memory, and Activity & logs tabs. Memory is read-only in the profile; run transcripts are loaded from the existing signed workflow/ledger transcript endpoint. See [Agent Profile documentation](docs/AGENT_PROFILE.md).
 
 ## Governed AVRONE runtime
 

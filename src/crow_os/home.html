@@ -130,7 +130,21 @@
   .sw.sel{border-color:#fff}
   #profile,#plugins,#knowledge{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:flex-start;justify-content:center;z-index:60;padding:5vh 12px}
   #profile.open,#plugins.open,#knowledge.open{display:flex}
-  #profile .card,#plugins .card,#knowledge .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;max-width:520px;width:92%;max-height:84vh;overflow:auto;padding:20px 22px}
+  #profile .card,#plugins .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;max-width:720px;width:96%;max-height:88vh;overflow:auto;padding:20px 22px}
+  #knowledge .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;max-width:760px;width:96%;max-height:84vh;overflow:auto;padding:20px 22px}
+  #profile .pf-tabs{display:flex;gap:6px;border-bottom:1px solid var(--line);margin:14px 0 10px;padding-bottom:8px}
+  #profile .pf-tab{background:var(--panel2);border:1px solid var(--line);color:var(--dim);padding:7px 12px;border-radius:8px;cursor:pointer}
+  #profile .pf-tab[aria-selected="true"]{background:var(--side);color:var(--txt);border-color:var(--accent)}
+  #profile .pf-pane{display:none;min-height:140px}
+  #profile .pf-pane.active{display:block}
+  #profile .pf-memory{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--side);border:1px solid var(--line);padding:12px;border-radius:9px;max-height:48vh;overflow:auto;font:12.5px/1.55 ui-monospace,monospace}
+  #profile .pf-run{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+  #profile .pf-run-main{min-width:0;flex:1}
+  #profile .pf-run-main b,#profile .pf-run-main small{display:block;overflow-wrap:anywhere}
+  #profile .pf-run-main small{color:var(--dim);margin-top:3px}
+  #profile .pf-run button,#profile .pf-action{background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:7px 10px;cursor:pointer}
+  #profile .pf-transcript{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--side);border:1px solid var(--line);padding:12px;border-radius:9px;max-height:54vh;overflow:auto;font:12px/1.55 ui-monospace,monospace}
+  #profile .pf-muted{color:var(--dim);font-size:12px}
   #knowledge .card{max-width:760px;width:96%}
   #knowledge .knowledge-grid{display:grid;grid-template-columns:minmax(220px,.85fr) minmax(260px,1.15fr);gap:18px;margin-top:12px}
   #knowledge form{display:flex;flex-direction:column;gap:8px}
@@ -294,17 +308,45 @@
 </div></div>
 
 <div id="profile"><div class="card">
-  <div style="text-align:center;padding:6px 0 2px"><span class="avt big orbit" id="pf-avt"></span>
-  <h2 id="pf-name" style="margin:10px 0 2px">Agent</h2>
-  <div style="color:var(--dim);font-size:12.5px" id="pf-sub"></div></div>
-  <div class="prow"><div class="grow"><b>📚 Library</b><small id="pf-library">—</small></div></div>
-  <div class="prow"><div class="grow"><b>🖥 Computer</b><small id="pf-computer">—</small></div></div>
-  <div class="prow"><div class="grow"><b>🔐 Permissions</b><small id="pf-perms">—</small></div></div>
-  <div class="prow"><div class="grow"><b>🔁 Routines</b><small id="pf-routines">0 on</small></div></div>
-  <div class="prow"><div class="grow"><b>🔔 Notifications</b><small>Get notified when this agent finishes or is waiting for you.</small></div>
-    <label class="switch"><input type="checkbox" id="pf-notify"><i></i></label></div>
-  <div class="prow"><div class="grow"><b>📜 Instructions</b><small id="pf-ins" style="white-space:pre-wrap"></small></div></div>
-  <button id="pf-close" style="margin-top:10px">Done</button>
+  <div style="display:flex;align-items:center;gap:14px">
+    <span class="avt big orbit" id="pf-avt"></span>
+    <div style="min-width:0;flex:1">
+      <h2 id="pf-name" style="margin:0 0 2px">Agent</h2>
+      <div style="color:var(--dim);font-size:12.5px" id="pf-sub"></div>
+    </div>
+    <button id="pf-close" class="pf-action" type="button">Done</button>
+  </div>
+  <div class="pf-tabs" role="tablist" aria-label="Agent profile sections">
+    <button class="pf-tab" id="pf-tab-overview" type="button" role="tab" aria-controls="pf-pane-overview" aria-selected="true" data-tab="overview">Overview</button>
+    <button class="pf-tab" id="pf-tab-memory" type="button" role="tab" aria-controls="pf-pane-memory" aria-selected="false" data-tab="memory">Memory</button>
+    <button class="pf-tab" id="pf-tab-activity" type="button" role="tab" aria-controls="pf-pane-activity" aria-selected="false" data-tab="activity">Activity &amp; logs</button>
+  </div>
+  <section class="pf-pane active" id="pf-pane-overview" role="tabpanel" aria-labelledby="pf-tab-overview">
+    <div class="prow"><div class="grow"><b>📚 Library</b><small id="pf-library">—</small></div></div>
+    <div class="prow"><div class="grow"><b>🖥 Computer</b><small id="pf-computer">—</small></div></div>
+    <div class="prow"><div class="grow"><b>🔐 Permissions</b><small id="pf-perms">—</small></div></div>
+    <div class="prow"><div class="grow"><b>🔁 Routines</b><small id="pf-routines">0 on</small></div></div>
+    <div class="prow"><div class="grow"><b>🔔 Notifications</b><small>Get notified when this agent finishes or is waiting for you.</small></div>
+      <label class="switch"><input type="checkbox" id="pf-notify"><i></i></label></div>
+    <div class="prow"><div class="grow"><b>📜 Instructions</b><small id="pf-ins" style="white-space:pre-wrap"></small></div></div>
+  </section>
+  <section class="pf-pane" id="pf-pane-memory" role="tabpanel" aria-labelledby="pf-tab-memory">
+    <div class="pf-run"><div class="pf-run-main"><b>Persistent agent memory</b><small>Saved notes used as context in subsequent runs. This view is read-only.</small></div>
+      <button id="pf-memory-refresh" type="button">Refresh</button></div>
+    <div id="pf-memory-status" class="pf-muted" role="status"></div>
+    <pre id="pf-memory-text" class="pf-memory">Open Memory to load this agent's saved notes.</pre>
+  </section>
+  <section class="pf-pane" id="pf-pane-activity" role="tabpanel" aria-labelledby="pf-tab-activity">
+    <div class="pf-run"><div class="pf-run-main"><b>Run history</b><small>Operations started by this agent, newest first.</small></div>
+      <button id="pf-activity-refresh" type="button">Refresh</button></div>
+    <div id="pf-activity-status" class="pf-muted" role="status"></div>
+    <div id="pf-activity-list"></div>
+    <div id="pf-transcript-wrap" hidden>
+      <button id="pf-transcript-back" class="pf-action" type="button">← Back to runs</button>
+      <h3 id="pf-transcript-title"></h3>
+      <pre id="pf-transcript-text" class="pf-transcript"></pre>
+    </div>
+  </section>
 </div></div>
 
 <div id="plugins"><div class="card">
@@ -732,8 +774,66 @@ let pickedColor="cobalt";
     b.addEventListener("click",()=>{ pickedColor=name; row.querySelectorAll(".sw").forEach(x=>x.classList.remove("sel")); b.classList.add("sel"); });
     row.appendChild(b); }); })();
 
-/* ── bot profile (from the snapshot: avatar, Library, Computer, Permissions, Routines, Notifications) ── */
+/* ── agent profile: overview, persistent memory and run transcripts ── */
 let profileAgent=null;
+function setProfileTab(name){
+  document.querySelectorAll("#profile .pf-tab").forEach(button=>{
+    const active=button.dataset.tab===name;
+    button.setAttribute("aria-selected",active?"true":"false");
+  });
+  document.querySelectorAll("#profile .pf-pane").forEach(pane=>{
+    pane.classList.toggle("active",pane.id==="pf-pane-"+name);
+  });
+  if(name==="memory")loadProfileMemory();
+  if(name==="activity")loadProfileActivity();
+}
+async function loadProfileMemory(){
+  if(!profileAgent)return;
+  const box=$("#pf-memory-text"),status=$("#pf-memory-status");
+  box.textContent="Loading saved memory…";status.textContent="";
+  try{
+    const response=await fetch("/api/agents/"+encodeURIComponent(profileAgent.id)+"/memory");
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||"Memory could not be loaded.");
+    box.textContent=data.memory||"No saved notes for this agent yet.";
+    status.textContent=(data.memory||"").length+" characters · read-only";
+  }catch(error){box.textContent="";status.textContent=error.message||"Memory service unavailable.";}
+}
+async function loadProfileActivity(){
+  if(!profileAgent)return;
+  const list=$("#pf-activity-list"),status=$("#pf-activity-status");
+  $("#pf-transcript-wrap").hidden=true;list.hidden=false;list.replaceChildren();
+  status.textContent="Loading run history…";
+  try{
+    const response=await fetch("/api/jobs");
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||"Run history could not be loaded.");
+    const mine=(data.jobs||[]).filter(job=>job.chain&&job.chain[0]===profileAgent.id).reverse();
+    status.textContent=mine.length+" run(s)";
+    if(!mine.length){list.append(el("div","empty","No runs have been recorded for this agent."));return;}
+    mine.forEach(job=>{
+      const row=el("div","pf-run"),main=el("div","pf-run-main");
+      main.append(el("b",null,job.objective||"Untitled operation"));
+      main.append(el("small",null,(job.status||"unknown")+" · "+(job.job_id||"")));
+      row.append(main);
+      const button=el("button",null,"Open log");button.type="button";
+      button.addEventListener("click",()=>loadProfileTranscript(job));
+      row.append(button);list.append(row);
+    });
+  }catch(error){status.textContent=error.message||"Run history unavailable.";}
+}
+async function loadProfileTranscript(job){
+  const list=$("#pf-activity-list"),wrap=$("#pf-transcript-wrap");
+  $("#pf-transcript-title").textContent=job.objective||"Operation transcript";
+  $("#pf-transcript-text").textContent="Loading transcript…";
+  list.hidden=true;wrap.hidden=false;
+  try{
+    const response=await fetch("/api/jobs/"+encodeURIComponent(job.job_id)+"/transcript");
+    const transcript=await response.text();
+    if(!response.ok)throw new Error(transcript||"Transcript unavailable.");
+    $("#pf-transcript-text").textContent=transcript||"No transcript content was recorded.";
+  }catch(error){$("#pf-transcript-text").textContent=error.message||"Transcript unavailable.";}
+}
 async function openProfile(a){
   profileAgent=a;
   const av=$("#pf-avt"); av.className="avt big "+((a.avatar||{}).shape||"orbit");
@@ -753,12 +853,15 @@ async function openProfile(a){
     $("#pf-library").textContent=mine.length+" run(s) — artifacts saved to /home/user/Documents";
     $("#pf-computer").textContent=working?"Working now":"Idle";
   }catch(_){ $("#pf-library").textContent="—"; $("#pf-computer").textContent="—"; }
-  $("#profile").classList.add("open");
+  setProfileTab("overview");$("#profile").classList.add("open");
 }
+document.querySelectorAll("#profile .pf-tab").forEach(button=>button.addEventListener("click",()=>setProfileTab(button.dataset.tab)));
+$("#pf-memory-refresh").addEventListener("click",loadProfileMemory);
+$("#pf-activity-refresh").addEventListener("click",loadProfileActivity);
+$("#pf-transcript-back").addEventListener("click",()=>{$("#pf-transcript-wrap").hidden=true;$("#pf-activity-list").hidden=false;});
 $("#pf-close").addEventListener("click",()=>$("#profile").classList.remove("open"));
-$("#profile").addEventListener("click",e=>{ if(e.target.id==="profile") e.target.classList.remove("open"); });
-$("#pf-notify").addEventListener("change",e=>{ if(!profileAgent) return;
-  settings.notify=settings.notify||{}; settings.notify[profileAgent.id]=e.target.checked; saveSettings(); });
+$("#profile").addEventListener("click",e=>{if(e.target.id==="profile")e.target.classList.remove("open");});
+$("#pf-notify").addEventListener("change",e=>{if(!profileAgent)return;settings.notify=settings.notify||{};settings.notify[profileAgent.id]=e.target.checked;saveSettings();});
 
 /* ── connect apps ── */
 async function loadPlugins(){
