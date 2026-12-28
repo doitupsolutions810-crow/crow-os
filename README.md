@@ -37,7 +37,7 @@ inverts that priority order:
 
 ## Shared research signals
 
-Crow OS exposes a signed, candidate-only research signal stream. Findings keep their publishing agent and evidence references; they are discoverable across agents without being copied into private memory. See [the signal API and trust boundary](docs/KNOWLEDGE_SIGNALS.md).
+Crow OS exposes a signed, candidate-only research signal stream. Agents can be granted read-only discovery and separately granted explicit candidate publication; findings retain their source agent/job and are never silently copied into private memory. See [the signal API and trust boundary](docs/KNOWLEDGE_SIGNALS.md).
 
 ## Governed AVRONE runtime
 
