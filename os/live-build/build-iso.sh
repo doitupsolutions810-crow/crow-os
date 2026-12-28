@@ -84,25 +84,30 @@ cp -a "$SCRIPT_DIR/config/." "$CONFIG_DIR/"
 BOOTLOADER_ROOT=/usr/share/live/build/bootloaders
 ISOLINUX_SOURCE="$BOOTLOADER_ROOT/isolinux"
 SYS_COMMON_SOURCE="$BOOTLOADER_ROOT/syslinux_common"
+SYS_MENU_SOURCE="$BOOTLOADER_ROOT/syslinux"
+BIOS_MODULES=/usr/lib/syslinux/modules/bios
 [ -d "$ISOLINUX_SOURCE" ] || { echo "live-build isolinux templates are missing" >&2; exit 8; }
-[ -d "$SYS_COMMON_SOURCE" ] || SYS_COMMON_SOURCE="$ISOLINUX_SOURCE"
 LOCAL_ISOLINUX="$CONFIG_DIR/bootloaders/isolinux"
 mkdir -p "$LOCAL_ISOLINUX"
 cp -a "$ISOLINUX_SOURCE/." "$LOCAL_ISOLINUX/"
 
-# Resolve essential bootloader symlinks to real, self-contained files. This
-# avoids dangling absolute links when live-build copies the templates into
-# the binary image and also supplies the same files in the chroot helper path.
+# Resolve essential bootloader symlinks to real, self-contained files. Noble's
+# live-build puts menu/module assets in bootloaders/syslinux; the Debian
+# syslinux_common directory is not present in every supported package build.
 for asset in isolinux.bin ldlinux.c32; do
-  [ -s "$ISOLINUX_SOURCE/$asset" ] || { echo "missing live-build isolinux asset: $asset" >&2; exit 8; }
-  cp -L -- "$ISOLINUX_SOURCE/$asset" "$LOCAL_ISOLINUX/$asset"
+  source=""
+  for candidate in "$ISOLINUX_SOURCE/$asset" "$BIOS_MODULES/$asset"; do
+    if [ -s "$candidate" ]; then source="$candidate"; break; fi
+  done
+  [ -n "$source" ] || { echo "missing live-build isolinux asset: $asset" >&2; exit 8; }
+  cp -L -- "$source" "$LOCAL_ISOLINUX/$asset"
 done
 for asset in vesamenu.c32 libcom32.c32 libgpl.c32 libmenu.c32 libutil.c32 hdt.c32; do
-  if [ -s "$SYS_COMMON_SOURCE/$asset" ]; then
-    cp -L -- "$SYS_COMMON_SOURCE/$asset" "$LOCAL_ISOLINUX/$asset"
-  elif [ -s "$ISOLINUX_SOURCE/$asset" ]; then
-    cp -L -- "$ISOLINUX_SOURCE/$asset" "$LOCAL_ISOLINUX/$asset"
-  fi
+  source=""
+  for candidate in "$SYS_COMMON_SOURCE/$asset" "$SYS_MENU_SOURCE/$asset" "$ISOLINUX_SOURCE/$asset" "$BIOS_MODULES/$asset"; do
+    if [ -s "$candidate" ]; then source="$candidate"; break; fi
+  done
+  if [ -n "$source" ]; then cp -L -- "$source" "$LOCAL_ISOLINUX/$asset"; fi
 done
 # Resolve every usable template symlink to a regular file so the local copy is
 # self-contained and cannot retain absolute links into the build host.
