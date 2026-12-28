@@ -308,9 +308,10 @@ grub-mkstandalone \
   --themes="" \
   --modules="part_gpt part_msdos fat iso9660 search search_fs_file linux normal configfile gzio all_video efi_gop" \
   "boot/grub/grub.cfg=$EFI_WORK/grub.cfg"
-dd if=/dev/zero of="$EFI_IMAGE" bs=1M count=16 status=none
+dd if=/dev/zero of="$EFI_IMAGE" bs=1M count=32 status=none
 mkfs.vfat -F 16 -n AVROEFI "$EFI_IMAGE" >/dev/null
-mmd -i "$EFI_IMAGE" ::/EFI ::/EFI/BOOT
+mmd -i "$EFI_IMAGE" ::/EFI
+mmd -i "$EFI_IMAGE" ::/EFI/BOOT
 mcopy -i "$EFI_IMAGE" "$EFI_WORK/EFI/BOOT/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.EFI
 xorriso -dev "$ISO" \
   -map "$EFI_IMAGE" /boot/grub/efi.img \
