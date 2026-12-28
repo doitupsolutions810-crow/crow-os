@@ -112,7 +112,7 @@ find_bootloader_asset() {
     "/usr/lib/isolinux/$asset" \
     "/usr/share/syslinux/$asset"; do
     if [ -s "$candidate" ]; then
-      printf '%s\\n' "$candidate"
+      printf '%s\n' "$candidate"
       return 0
     fi
   done
@@ -120,7 +120,7 @@ find_bootloader_asset() {
     if [ -d "$root" ]; then
       candidate=$(find -L "$root" -name "$asset" -type f -print -quit 2>/dev/null || true)
       if [ -n "$candidate" ] && [ -s "$candidate" ]; then
-        printf '%s\\n' "$candidate"
+        printf '%s\n' "$candidate"
         return 0
       fi
     fi
