@@ -8,6 +8,9 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import Request, urlopen
 
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
 from crow_os.agents import AgentError
 from crow_os.knowledge import KnowledgeError
 from crow_os.runtime import Kernel
@@ -28,7 +31,7 @@ class KnowledgeSignalTests(unittest.TestCase):
         signal = self.kernel.knowledge.publish(
             self.first["id"],
             "A measurable lattice invariant",
-            "The observed invariant is stable across the tested transformations.\\n"
+            "The observed invariant is stable across the tested transformations.\n"
             "The claim remains a candidate pending independent reproduction.",
             evidence=["lab-note:round-4", "dataset:sample-17"],
             topics=["Lattice", "geometry"],
@@ -81,12 +84,12 @@ class KnowledgeSignalTests(unittest.TestCase):
         self.assertEqual(self.kernel.knowledge.list_signals(), [])
 
     def test_invalid_titles_and_findings_are_rejected(self):
-        for title in (None, "", "x" * 161, "bad\\x00title"):
+        for title in (None, "", "x" * 161, "bad\x00title"):
             with self.subTest(title=repr(title)):
                 with self.assertRaises(KnowledgeError):
                     self.kernel.knowledge.publish(
                         self.first["id"], title, "A valid finding.")
-        for finding in (None, "", "x" * 5001, "bad\\x00finding"):
+        for finding in (None, "", "x" * 5001, "bad\x00finding"):
             with self.subTest(finding=repr(finding)):
                 with self.assertRaises(KnowledgeError):
                     self.kernel.knowledge.publish(
