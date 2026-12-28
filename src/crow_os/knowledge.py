@@ -73,8 +73,11 @@ class KnowledgeSignals:
         self.ledger = ledger
 
     def publish(self, agent_id: str, title: str, finding: str,
-                evidence: Any = None, topics: Any = None) -> dict[str, Any]:
+                evidence: Any = None, topics: Any = None,
+                source_job_id: str | None = None) -> dict[str, Any]:
         title = _text(title, "title", 160)
+        if source_job_id is not None:
+            source_job_id = _text(source_job_id, "source_job_id", 64)
         finding = _text(finding, "finding", 5_000, multiline=True)
         references = _evidence(evidence)
         tags = _topics(topics)
@@ -86,6 +89,7 @@ class KnowledgeSignals:
             event = self.ledger.append("crow-os/knowledge", EVENT_KIND, {
                 "signal_id": uuid.uuid4().hex,
                 "agent": agent["id"],
+                "job_id": source_job_id,
                 "title": title,
                 "finding": finding,
                 "evidence": references,
