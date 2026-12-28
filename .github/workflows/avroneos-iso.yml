@@ -73,10 +73,10 @@ jobs:
           grep -qx "syslinux-utils" os/live-build/config/package-lists/avroneos.list.chroot
           grep -qx "grub-efi-amd64-bin" os/live-build/config/package-lists/avroneos.list.chroot
           grep -Fq "grub-mkstandalone" os/live-build/build-iso.sh
+          grep -Fq -- '-boot_image any replay' os/live-build/build-iso.sh
+          grep -Fq -- '-boot_image any next' os/live-build/build-iso.sh
           grep -Fq -- '-boot_image any efi_path=/boot/grub/efi.img' os/live-build/build-iso.sh
           grep -Fq "BOOTX64.EFI" os/live-build/build-iso.sh
-          grep -Fq -- '-boot_image any replay' os/live-build/build-iso.sh
-          grep -Fq -- '-boot_image any efi_path=/boot/grub/efi.img' os/live-build/build-iso.sh
           grep -Fq 'count=16 status=none' os/live-build/build-iso.sh
           grep -qx "cpio" os/live-build/config/package-lists/avroneos.list.chroot
           echo "Locating BIOS bootloader assets using the same roots as the image builder:"
@@ -124,7 +124,7 @@ jobs:
           cd dist
           sha256sum --check avroneos-debian-trixie-amd64.iso.sha256
           test -s avroneos-debian-trixie-amd64.iso.manifest.txt
-          grep -Eiq 'BIOS|platform.*0x00|System area.*MBR' avroneos-debian-trixie-amd64.iso.eltorito.txt
+          grep -Eiq 'El Torito boot img.*BIOS|platform.*0x00' avroneos-debian-trixie-amd64.iso.eltorito.txt
           grep -Eiq 'UEFI|platform.*0xef' avroneos-debian-trixie-amd64.iso.eltorito.txt
           file avroneos-debian-trixie-amd64.iso
 
