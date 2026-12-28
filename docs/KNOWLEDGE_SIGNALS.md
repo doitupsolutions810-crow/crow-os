@@ -19,7 +19,7 @@ Content-Type: application/json
 }
 ```
 
-The publishing agent must exist and be active. Titles are limited to 160 characters, findings to 5,000 characters, and evidence/topic lists to eight entries each. Topic tags are normalized to lowercase and constrained to a compact identifier format.
+The selected agent must exist and be active. In this first UI/API version, the operator selects the agent attribution when submitting a finding; there is not yet a per-agent signing credential or an autonomous agent publishing tool. Titles are limited to 160 characters, findings to 5,000 characters, and evidence/topic lists to eight entries each. Topic tags are normalized to lowercase and constrained to a compact identifier format.
 
 ## Discover
 
@@ -33,7 +33,7 @@ Results are newest first. The API supports a limit from 1 to 200.
 
 ## Trust boundary
 
-Every publication is written as `knowledge.signal.published` in the signed ledger. A signal is labelled `candidate`; publishing does not prove its claims. Evidence references and the original publishing agent remain attached to the record.
+Every publication is written as `knowledge.signal.published` in the signed ledger. The ledger signature protects the integrity and ordering of the record; it does not prove that the attributed agent itself generated the text. A signal is labelled `candidate`; publishing does not prove its claims. Evidence references and the selected agent attribution remain attached to the record.
 
 Signals are **not** copied into an agent's private memory and are **not** automatically injected into another agent's prompt. This prevents one agent's unreviewed output from becoming another agent's trusted instructions or facts. Independent review and an explicit promotion workflow are future steps.
 
