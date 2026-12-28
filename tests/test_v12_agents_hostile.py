@@ -40,6 +40,44 @@ class AgentValidation(unittest.TestCase):
         self.bad(avatar="red")
         self.bad(avatar=[1])
 
+    def test_original_crow_avatar_vocabulary_and_legacy_aliases(self):
+        modern = self.reg.create(
+            "Glyph Atlas", "Use a geometric mark.",
+            avatar={"shape": "lattice", "color": "jade"},
+        )
+        self.assertEqual(modern["avatar"], {"shape": "lattice", "color": "jade"})
+
+        # New API requests using an older client are normalized at creation time.
+        legacy_input = self.reg.create(
+            "Legacy Glyph Input", "Keep this client compatible.",
+            avatar={"shape": "blob", "color": "orange"},
+        )
+        self.assertEqual(legacy_input["avatar"], {"shape": "nucleus", "color": "amber"})
+
+    def test_legacy_saved_avatar_is_normalized_on_read_without_rewriting_profile(self):
+        profile_path = "/system/agents/legacy-agent.json"
+        original = {
+            "id": "legacy-agent",
+            "name": "Legacy Agent",
+            "instructions": "Existing profiles remain intact.",
+            "model": None,
+            "tools": [],
+            "avatar": {"shape": "star", "color": "teal"},
+            "created": 123.0,
+        }
+        raw = json.dumps(original, indent=2)
+        self.k.fs.write_file(profile_path, raw)
+
+        loaded = self.reg.get("legacy-agent")
+        self.assertEqual(loaded["avatar"], {"shape": "crest", "color": "aqua"})
+        self.assertEqual(self.k.fs.read_file(profile_path), raw)
+
+    def test_unknown_avatar_values_are_refused_but_missing_values_use_crow_default(self):
+        modern = self.reg.create("Default Glyph", "Use the Crow default.", avatar={})
+        self.assertEqual(modern["avatar"], {"shape": "orbit", "color": "cobalt"})
+        self.bad(avatar={"shape": "not-a-crow-glyph"})
+        self.bad(avatar={"color": "neon"})
+
     def test_model_must_be_a_model_name(self):
         self.bad(model=5)
         self.bad(model="qwen\x00")
