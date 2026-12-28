@@ -24,7 +24,8 @@ from .plugins import PluginRegistry
 from .routines import RoutineStore
 from .connectors import ConnectorRegistry
 from .federation import (FederationError, Identity, PeerStore,
-                         signed_dispatch, _slug as _slug_name)
+                         signed_dispatch, signed_knowledge_sync,
+                         _slug as _slug_name)
 from .fs import CrowFS
 from .ledger import Ledger
 from .knowledge import KnowledgeSignals
@@ -690,6 +691,21 @@ class Kernel:
             "remote_job_id": reply.get("job", {}).get("job_id"),
             "status": reply.get("job", {}).get("status")})
         return reply
+
+    def federation_sync_knowledge(self, peer_name: str, limit: int = 10) -> dict[str, Any]:
+        """Explicitly send this home's original research publications to one peer."""
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 10:
+            raise FederationError("knowledge sync limit must be an integer from 1 to 10")
+        peer = self.peers.get(peer_name)
+        signals = self.knowledge.export_signals(limit=limit)
+        acknowledgement = signed_knowledge_sync(self.identity, peer, signals)
+        self.ledger.append("crow-os/kernel", "federation.knowledge.dispatched", {
+            "peer": peer["name"], "batch_id": acknowledgement["batch_id"],
+            "sent": acknowledgement["received"], "imported": acknowledgement["imported"],
+            "duplicates": acknowledgement["duplicates"],
+            "signal_ids": [signal["id"] for signal in signals],
+        })
+        return acknowledgement
 
     def federation_receive(
         self,
