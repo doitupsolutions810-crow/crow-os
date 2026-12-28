@@ -60,7 +60,7 @@ jobs:
           grep -qx "syslinux-common" os/live-build/config/package-lists/avroneos.list.chroot
           grep -qx "cpio" os/live-build/config/package-lists/avroneos.list.chroot
           test -s /usr/share/live/build/bootloaders/isolinux/isolinux.bin
-          test -s /usr/share/live/build/bootloaders/syslinux_common/vesamenu.c32 || test -s /usr/share/live/build/bootloaders/isolinux/vesamenu.c32
+          test -s /usr/share/live/build/bootloaders/syslinux/vesamenu.c32 || test -s /usr/lib/syslinux/modules/bios/vesamenu.c32
 
       - name: Build BIOS + UEFI hybrid image
         run: sudo sh os/live-build/build-iso.sh
