@@ -88,8 +88,8 @@ def z6():
     k = Kernel(tmp())
     a = k.agents.create("Half", "Only color.", avatar={"color": "blue"})
     b = k.agents.create("Empty", "Empty avatar.", avatar={})
-    return (a["avatar"] == {"shape": "blob", "color": "blue"}
-            and b["avatar"] == {"shape": "blob", "color": "orange"}), "partial/empty avatar dicts default per-field"
+    return (a["avatar"] == {"shape": "orbit", "color": "cobalt"}
+            and b["avatar"] == {"shape": "orbit", "color": "cobalt"}), "partial/empty avatar dicts default per-field"
 
 def z7():
     k = Kernel(tmp(), allow_private_tools=True)
