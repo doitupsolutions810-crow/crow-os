@@ -233,6 +233,7 @@ lb config \
   --mirror-chroot "http://deb.debian.org/debian" \
   --mirror-binary "http://deb.debian.org/debian" \
   --binary-images iso-hybrid \
+  --bootloaders "syslinux grub-efi" \
   --archive-areas "main contrib non-free non-free-firmware" \
   --security false \
   --bootappend-live "boot=live components persistence persistence-label=AVRONE_PERSIST" \
