@@ -37,6 +37,35 @@ if [ -f "$LIVE_KERNEL_HELPER" ]; then
   fi
 fi
 
+# Ubuntu's live-build 3.0~a57 still invokes the removed `rsvg` binary and
+# positional output syntax. Debian Trixie supplies `rsvg-convert`, whose output
+# file must be passed with -o. Patch only the installed Syslinux helper, not
+# unrelated host tools or package files.
+SYSlinux_HELPER=""
+for helper in /usr/lib/live/build/lb_binary_syslinux /usr/lib/live/build/binary_syslinux; do
+  if [ -f "$helper" ] && grep -Eq '(^|[^[:alnum:]_-])rsvg([^[:alnum:]_-]|$)' "$helper"; then
+    SYSlinux_HELPER="$helper"
+    break
+  fi
+done
+if [ -z "$SYSlinux_HELPER" ]; then
+  SYSlinux_HELPER=$(grep -rlE '(^|[^[:alnum:]_-])rsvg([^[:alnum:]_-]|$)' /usr/lib/live/build 2>/dev/null \
+    | grep -E 'syslinux' | head -n 1 || true)
+fi
+if [ -n "$SYSlinux_HELPER" ]; then
+  sed -i -E \
+    -e 's/(^|[^[:alnum:]_-])rsvg([^[:alnum:]_-]|$)/\\1rsvg-convert\\2/g' \
+    -e 's/splash\\.svg splash\\.png/splash.svg -o splash.png/g' \
+    "$SYSlinux_HELPER"
+  if grep -Eq '(^|[^[:alnum:]_-])rsvg([^[:alnum:]_-]|$)' "$SYSlinux_HELPER"; then
+    echo "live-build Syslinux SVG compatibility patch did not apply" >&2
+    exit 3
+  fi
+else
+  echo "live-build Syslinux helper requiring the legacy rsvg interface was not found" >&2
+  exit 3
+fi
+
 mkdir -p "$BUILD_DIR" "$ARTIFACT_DIR"
 BUILD_DIR=$(realpath "$BUILD_DIR")
 ARTIFACT_DIR=$(realpath "$ARTIFACT_DIR")
