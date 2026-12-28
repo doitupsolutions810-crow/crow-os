@@ -323,6 +323,7 @@ xorriso -dev "$ISO" \
   -boot_image any replay \
   -boot_image any next \
   -boot_image any efi_path=/boot/grub/efi.img \
+  -boot_image any next \
   -commit
 
 BOOT_REPORT="$BUILD_DIR/eltorito-report.txt"
