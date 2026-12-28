@@ -71,6 +71,8 @@ jobs:
           grep -qx "syslinux" os/live-build/config/package-lists/avroneos.list.chroot
           grep -qx "syslinux-common" os/live-build/config/package-lists/avroneos.list.chroot
           grep -qx "syslinux-utils" os/live-build/config/package-lists/avroneos.list.chroot
+          grep -qx "grub-efi-amd64-bin" os/live-build/config/package-lists/avroneos.list.chroot
+          grep -Fq -- '--bootloaders "syslinux grub-efi"' os/live-build/build-iso.sh
           grep -qx "cpio" os/live-build/config/package-lists/avroneos.list.chroot
           echo "Locating BIOS bootloader assets using the same roots as the image builder:"
           BOOTLOADER_ROOT=/usr/share/live/build/bootloaders
