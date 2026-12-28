@@ -310,6 +310,10 @@
           <input id="knowledge-filter" aria-label="Filter research by topic" placeholder="Filter by topic">
           <button id="knowledge-refresh" type="button">Refresh</button>
         </div>
+        <div class="signal-actions">
+          <select id="knowledge-peer" aria-label="Registered federation peer"><option value="">No registered peers</option></select>
+          <button id="knowledge-sync" type="button" disabled>Sync original candidates</button>
+        </div>
         <div id="knowledge-list" class="signal-list" aria-live="polite"><div class="empty">No shared findings loaded.</div></div>
       </div>
     </div>
@@ -796,6 +800,42 @@ async function loadKnowledgeAgents(){
     $("#knowledge-status").textContent="Could not load active agents.";
   }
 }
+async function loadKnowledgePeers(){
+  const select=$("#knowledge-peer"), button=$("#knowledge-sync");
+  try{
+    const response=await fetch("/api/peers");
+    const data=await response.json();
+    if(!response.ok) throw new Error(data.error||"Could not load peers.");
+    const previous=select.value;
+    select.replaceChildren(new Option("Select a peer…",""));
+    (data.peers||[]).forEach(peer=>select.add(new Option(peer.name,peer.name)));
+    if((data.peers||[]).some(peer=>peer.name===previous)) select.value=previous;
+    button.disabled=!(data.peers||[]).length;
+  }catch(error){
+    select.replaceChildren(new Option("Peers unavailable",""));
+    button.disabled=true;
+    $("#knowledge-status").textContent=error.message||"Could not load registered peers.";
+  }
+}
+async function syncKnowledgePeer(){
+  const peer=$("#knowledge-peer").value;
+  if(!peer){$("#knowledge-status").textContent="Select a registered peer first.";return;}
+  const button=$("#knowledge-sync"); button.disabled=true;
+  $("#knowledge-status").textContent="Sending up to 10 original candidate findings to "+peer+"…";
+  try{
+    const response=await fetch("/api/federation/knowledge/dispatch",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({peer,limit:10})
+    });
+    const data=await response.json();
+    if(!response.ok) throw new Error(data.error||"Knowledge sync failed.");
+    const ack=data.ack||{};
+    $("#knowledge-status").textContent="Peer acknowledged "+ack.received+" findings: "+ack.imported+" new, "+ack.duplicates+" already present. Private memories and remote reviews were not sent.";
+  }catch(error){
+    $("#knowledge-status").textContent=error.message||"Knowledge sync failed.";
+  }finally{button.disabled=false;}
+}
+$("#knowledge-sync").addEventListener("click",syncKnowledgePeer);
 async function reviewKnowledgeSignal(signalId,decision){
   const label=decision==="approved"?"approved":"rejected";
   $("#knowledge-status").textContent="Recording "+label+" review decision…";
@@ -832,6 +872,7 @@ async function loadKnowledgeSignals(){
       card.append(el("p","signal-finding",signal.finding||""));
       const when=signal.created_at?new Date(signal.created_at*1000).toLocaleString():"time unavailable";
       card.append(el("div","signal-meta","Published by "+(signal.agent||"unknown agent")+" · ledger #"+signal.ledger_seq+" · "+when));
+      if(signal.origin_peer) card.append(el("div","signal-meta","Federated from "+signal.origin_peer+" · source signal "+(signal.source_signal_id||"unknown")+" · source ledger #"+signal.origin_ledger_seq));
       if(signal.job_id) card.append(el("div","signal-meta","Source run: "+signal.job_id));
       if((signal.topics||[]).length) card.append(el("div","signal-meta","Topics: "+signal.topics.join(", ")));
       if((signal.evidence||[]).length) card.append(el("div","signal-meta","Evidence: "+signal.evidence.join(" · ")));
@@ -855,6 +896,7 @@ async function loadKnowledgeSignals(){
 $("#knowledge-open").addEventListener("click",async ()=>{
   $("#knowledge").classList.add("open");
   await loadKnowledgeAgents();
+  await loadKnowledgePeers();
   await loadKnowledgeSignals();
 });
 $("#knowledge-close").addEventListener("click",()=>$("#knowledge").classList.remove("open"));
