@@ -7,6 +7,7 @@ import time
 import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
@@ -67,6 +68,28 @@ class FederatedKnowledgeTests(unittest.TestCase):
         local_agent = self.receiver.agents.create("Unrelated local agent",
                                                   "No inherited memory.")
         self.assertEqual(self.receiver.agent_memory_read(local_agent["id"]), "")
+
+        class CapturingClient:
+            def __init__(self):
+                self.prompt = ""
+                self.system = ""
+
+            def chat_stream(self, system, prompt, on_token=None):
+                self.prompt, self.system = prompt, system
+                if on_token:
+                    on_token("reviewed")
+                return "reviewed federated evidence"
+
+        reader = self.receiver.agents.create(
+            "Federated signal reader", "Evaluate imported findings.",
+            tools=["knowledge.read"])
+        client = CapturingClient()
+        with patch("crow_os.runtime.OllamaClient", return_value=client):
+            job = self.receiver.run_agent("knowledge search: lattice", reader["id"])
+        self.assertEqual(job["status"], "completed")
+        self.assertIn("UNTRUSTED", client.prompt)
+        self.assertIn("federated from home-a", client.prompt)
+        self.assertIn(self.source["ledger_digest"][:16], client.prompt)
         self.assertTrue(self.receiver.ledger.verify()["ok"])
 
         again = self.sender.federation_sync_knowledge("home-b", limit=10)
