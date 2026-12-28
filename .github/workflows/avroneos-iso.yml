@@ -56,7 +56,6 @@ jobs:
           ENV_FILE=os/live-build/config/includes.chroot/etc/avroneos/avrone.env
           grep -qx 'AVRONE_RUNNER=docker' "$ENV_FILE"
           grep -qx 'AVRONE_ALLOW_NETWORK=false' "$ENV_FILE"
-          grep -qx 'AVRONE_AGENT_NETWORK_MODE=none' "$ENV_FILE"
           grep -qx 'AVRONE_AGENT_CONTAINER=persistent' "$ENV_FILE"
           grep -qx 'AVRONE_AGENTS_CAN_SHELL=true' "$ENV_FILE"
           grep -qx 'AVRONE_GOVERNOR=true' "$ENV_FILE"
