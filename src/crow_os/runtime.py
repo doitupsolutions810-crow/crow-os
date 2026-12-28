@@ -370,12 +370,20 @@ class Kernel:
                 # The broker grant is checked before the shared ledger is read.
                 self.broker.authorize(cap, "TOOL", "knowledge.read")
                 return self.knowledge.search(query, limit=3)
+        knowledge_publish = None
+        if tools_enabled and "knowledge.publish" in (agent.get("tools") or []):
+            def knowledge_publish(title: str, finding: str, source_job_id: str):
+                # The agent's signed tool grant is checked before writing the shared ledger.
+                self.broker.authorize(cap, "TOOL", "knowledge.publish")
+                return self.knowledge.publish(
+                    agent_id, title, finding, source_job_id=source_job_id)
         worker = AgentWorker(self.broker, self.workflow, self.ledger,
                              client, tools=tools, spawner=spawner,
                              file_tools=file_tools,
                              connector_call=connector_call
                              if tools_enabled else None,
-                             knowledge_search=knowledge_search)
+                             knowledge_search=knowledge_search,
+                             knowledge_publish=knowledge_publish)
         if job_id is None:
             job_id = self.workflow.create_job(
                 objective, chain=[agent_id, "governance"])
