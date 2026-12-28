@@ -523,10 +523,10 @@ def make_handler(home: HomeServer):
                         return
                     reply = home.kernel.federation_sync_knowledge(
                         payload.get("peer"), payload.get("limit", 10))
-                except (ValueError, json.JSONDecodeError):
-                    return self._json(400, {"error": "body must be JSON"})
                 except KnowledgeError as error:
                     return self._json(400, {"error": str(error)})
+                except (ValueError, json.JSONDecodeError):
+                    return self._json(400, {"error": "body must be JSON"})
                 except FederationError as error:
                     return self._json(502, {"error": str(error)})
                 return self._json(200, {"ack": reply})
@@ -560,10 +560,10 @@ def make_handler(home: HomeServer):
                         "imported": imported, "duplicates": duplicates,
                     }
                     signature = home.kernel.identity.sign(ack)
-                except (ValueError, json.JSONDecodeError):
-                    return self._json(400, {"error": "body must be JSON"})
                 except KnowledgeError as error:
                     return self._json(400, {"error": str(error)})
+                except (ValueError, json.JSONDecodeError):
+                    return self._json(400, {"error": "body must be JSON"})
                 except FederationError as error:
                     return self._json(401, {"error": str(error)})
                 return self._json(200, {"ack": ack, "sig": signature})
