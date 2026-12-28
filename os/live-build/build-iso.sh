@@ -163,6 +163,19 @@ lb config \
 lb bootstrap
 lb chroot
 
+# Explicitly verify and repair the generated chroot path after live-build has
+# applied includes.chroot. Some Ubuntu live-build helper scripts execute their
+# Syslinux preparation in that target root and address /root/isolinux there.
+CHROOT_ROOT_ISOLINUX="$BUILD_DIR/chroot/root/isolinux"
+install -d "$CHROOT_ROOT_ISOLINUX"
+for asset in isolinux.bin vesamenu.c32 ldlinux.c32 libcom32.c32 libutil.c32 libmenu.c32 libgpl.c32; do
+  [ -s "$LOCAL_ISOLINUX/$asset" ] && install -m 0644 "$LOCAL_ISOLINUX/$asset" "$CHROOT_ROOT_ISOLINUX/$asset"
+done
+(cd /tmp && printf '' | cpio -o -H newc --quiet > "$CHROOT_ROOT_ISOLINUX/bootlogo")
+for asset in isolinux.bin vesamenu.c32 bootlogo; do
+  [ -s "$CHROOT_ROOT_ISOLINUX/$asset" ] || { echo "missing chroot Syslinux asset: $asset" >&2; exit 11; }
+done
+
 install -d /root/isolinux
 for asset in isolinux.bin vesamenu.c32 ldlinux.c32 libcom32.c32 libutil.c32 libmenu.c32 libgpl.c32; do
   [ -s "$LOCAL_ISOLINUX/$asset" ] && install -m 0644 "$LOCAL_ISOLINUX/$asset" "/root/isolinux/$asset"
