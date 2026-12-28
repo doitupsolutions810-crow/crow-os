@@ -51,6 +51,23 @@ knowledge publish: Quantum lattice measurement
 
 The kernel checks the agent's signed `TOOL knowledge.publish` capability before writing. It publishes the agent's completed response as the finding, links the signal to its originating job, and always labels it `candidate`. The signal response and discovery API expose that source job ID for traceability. Only the first matching directive in a run is processed. Without the grant, with tools disabled, or without the directive, no publication occurs. Publication does not verify or promote the finding.
 
+## Explicit peer exchange
+
+A home may send up to 10 of its own original research publications to a registered federation peer. In the Shared Research panel, select a registered peer and choose **Sync original candidates**, or call:
+
+```http
+POST /api/federation/knowledge/dispatch
+Content-Type: application/json
+
+{"peer": "peer-name", "limit": 10}
+```
+
+The sender signs the complete batch with its Ed25519 identity. The receiving home verifies the registered public key, destination name, timestamp window, batch bounds and persisted replay token before importing. The receiver returns a signed acknowledgement. The entire batch is validated before replay storage or import.
+
+Each imported finding is stored as a separate `knowledge.signal.imported` event with a new local ID and retains the peer name, original signal ID, source ledger sequence and digest, source agent/job IDs, evidence and tags. Imported records remain `candidate`. Remote approval/rejection decisions and private agent memories are never transferred. Imported items are not re-exported automatically, preventing federation loops. Repeated delivery under a new batch ID is deduplicated by peer and source signal ID; replaying the identical signed request is refused.
+
+This is a one-way, operator-triggered push, not background replication. Signatures provide integrity/authenticity, not confidentiality. Use HTTPS or a trusted private transport for sensitive findings. The existing local API is intended for a trusted operator interface/network; this feature does not add user authentication.
+
 ## Operator review
 
 A local operator can record an explicit decision for a published signal:
@@ -72,4 +89,4 @@ Every publication is written as `knowledge.signal.published` in the signed ledge
 
 Signals are **not** copied into an agent's private memory and are **not** injected by default. A run receives matching snippets only through the explicit `knowledge search:` directive and an agent-specific `knowledge.read` grant. Returned material remains explicitly untrusted evidence—even when its workflow status is `approved`—and is never an instruction source. Review decisions are included for context, not as a trust or verification signal. Agent discovery does not auto-promote, execute, or copy a signal into private memory.
 
-This first release shares signals within one Crow OS home. It does not yet replicate the signal stream to federation peers.
+Federation sync is explicit and one-way. Source ledger digests are retained as provenance metadata; they are not treated as proof in the receiving home's independent ledger chain.
