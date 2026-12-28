@@ -13,7 +13,7 @@ from .agents import AgentRegistry
 from .ledger import Ledger
 
 
-_TOPIC_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,39}\\Z")
+_TOPIC_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,39}\Z")
 EVENT_KIND = "knowledge.signal.published"
 
 
@@ -25,7 +25,7 @@ def _text(value: Any, field: str, maximum: int, *, multiline: bool = False) -> s
     if not isinstance(value, str):
         raise KnowledgeError(f"{field} must be a string")
     value = value.strip()
-    allowed = "\\n\\t" if multiline else ""
+    allowed = "\n\t" if multiline else ""
     if not value or len(value) > maximum:
         raise KnowledgeError(f"{field} must contain 1..{maximum} characters")
     if any(not char.isprintable() and char not in allowed for char in value):
