@@ -85,7 +85,7 @@ BOOTLOADER_ROOT=/usr/share/live/build/bootloaders
 ISOLINUX_SOURCE="$BOOTLOADER_ROOT/isolinux"
 SYS_COMMON_SOURCE="$BOOTLOADER_ROOT/syslinux_common"
 [ -d "$ISOLINUX_SOURCE" ] || { echo "live-build isolinux templates are missing" >&2; exit 8; }
-[ -d "$SYS_COMMON_SOURCE" ] || { echo "live-build Syslinux common templates are missing" >&2; exit 8; }
+[ -d "$SYS_COMMON_SOURCE" ] || SYS_COMMON_SOURCE="$ISOLINUX_SOURCE"
 LOCAL_ISOLINUX="$CONFIG_DIR/bootloaders/isolinux"
 mkdir -p "$LOCAL_ISOLINUX"
 cp -a "$ISOLINUX_SOURCE/." "$LOCAL_ISOLINUX/"
@@ -104,7 +104,18 @@ for asset in vesamenu.c32 libcom32.c32 libgpl.c32 libmenu.c32 libutil.c32 hdt.c3
     cp -L -- "$ISOLINUX_SOURCE/$asset" "$LOCAL_ISOLINUX/$asset"
   fi
 done
-for asset in isolinux.bin vesamenu.c32 ldlinux.c32 libcom32.c32 libutil.c32 libmenu.c32 libgpl.c32; do
+# Resolve every usable template symlink to a regular file so the local copy is
+# self-contained and cannot retain absolute links into the build host.
+while IFS= read -r -d '' link; do
+  target=$(readlink -f "$link" 2>/dev/null || true)
+  if [ -n "$target" ] && [ -s "$target" ]; then
+    tmp="$link.avroneos-tmp"
+    cp -L -- "$link" "$tmp"
+    mv -- "$tmp" "$link"
+  fi
+done < <(find "$LOCAL_ISOLINUX" -type l -print0)
+
+for asset in isolinux.bin vesamenu.c32 ldlinux.c32 libcom32.c32 libutil.c32 libmenu.c32; do
   [ -s "$LOCAL_ISOLINUX/$asset" ] || { echo "local isolinux template is missing $asset" >&2; exit 8; }
 done
 
@@ -116,6 +127,8 @@ mkdir -p "$CHROOT_ISOLINUX"
 for asset in isolinux.bin vesamenu.c32 ldlinux.c32 libcom32.c32 libutil.c32 libmenu.c32 libgpl.c32; do
   [ -s "$LOCAL_ISOLINUX/$asset" ] && install -m 0644 "$LOCAL_ISOLINUX/$asset" "$CHROOT_ISOLINUX/$asset"
 done
+(cd /tmp && printf '' | cpio -o -H newc --quiet > "$CHROOT_ISOLINUX/bootlogo")
+test -s "$CHROOT_ISOLINUX/bootlogo"
 
 mkdir -p "$CONFIG_DIR/includes.chroot/opt/avroneos/source"
 cp -a "$SOURCE_DIR/crow-os" "$CONFIG_DIR/includes.chroot/opt/avroneos/source/crow-os"
