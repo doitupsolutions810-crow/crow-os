@@ -52,6 +52,19 @@ jobs:
           sh -n os/live-build/config/includes.chroot/usr/local/sbin/avroneos-pull-model
           test "$(grep '^DEBIAN_SUITE=' os/live-build/sources.lock | cut -d= -f2)" = "trixie"
           test "$(grep '^ARCHITECTURE=' os/live-build/sources.lock | cut -d= -f2)" = "amd64"
+          # The live image must remain Docker-sandboxed, locally bounded and non-self-modifying.
+          ENV_FILE=os/live-build/config/includes.chroot/etc/avroneos/avrone.env
+          grep -qx 'AVRONE_RUNNER=docker' "$ENV_FILE"
+          grep -qx 'AVRONE_ALLOW_NETWORK=false' "$ENV_FILE"
+          grep -qx 'AVRONE_AGENT_NETWORK_MODE=none' "$ENV_FILE"
+          grep -qx 'AVRONE_AGENT_CONTAINER=persistent' "$ENV_FILE"
+          grep -qx 'AVRONE_AGENTS_CAN_SHELL=true' "$ENV_FILE"
+          grep -qx 'AVRONE_GOVERNOR=true' "$ENV_FILE"
+          grep -qx 'AVRONE_MAX_PARALLEL=2' "$ENV_FILE"
+          grep -qx 'AVRONE_MIN_PARALLEL=1' "$ENV_FILE"
+          grep -qx 'AVRONE_SELF_EVOLVE=deny' "$ENV_FILE"
+          grep -qx 'AVRONE_SELF_CHANGES=deny' "$ENV_FILE"
+          grep -qx 'AVRONE_PLATFORM_WRITE_ENABLED=false' "$ENV_FILE"
           grep -Fq -- "--initsystem systemd" os/live-build/build-iso.sh
           grep -Fq 'LOCAL_ISOLINUX="$CONFIG_DIR/bootloaders/isolinux"' os/live-build/build-iso.sh
           grep -Fq 'includes.chroot/root/isolinux' os/live-build/build-iso.sh
