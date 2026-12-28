@@ -164,6 +164,7 @@ class KnowledgeSignals:
             "ledger_seq": entry.get("seq"),
             "ledger_digest": entry.get("digest"),
             "agent": raw.get("agent"),
+            "job_id": raw.get("job_id"),
             "title": raw.get("title"),
             "finding": raw.get("finding"),
             "evidence": list(raw.get("evidence") or []),
