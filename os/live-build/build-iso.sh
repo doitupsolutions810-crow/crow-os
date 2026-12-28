@@ -106,14 +106,14 @@ for asset in vesamenu.c32 libcom32.c32 libgpl.c32 libmenu.c32 libutil.c32 hdt.c3
 done
 # Resolve every usable template symlink to a regular file so the local copy is
 # self-contained and cannot retain absolute links into the build host.
-while IFS= read -r -d '' link; do
+find "$LOCAL_ISOLINUX" -type l -print | while IFS= read -r link; do
   target=$(readlink -f "$link" 2>/dev/null || true)
   if [ -n "$target" ] && [ -s "$target" ]; then
     tmp="$link.avroneos-tmp"
     cp -L -- "$link" "$tmp"
     mv -- "$tmp" "$link"
   fi
-done < <(find "$LOCAL_ISOLINUX" -type l -print0)
+done
 
 for asset in isolinux.bin vesamenu.c32 ldlinux.c32 libcom32.c32 libutil.c32 libmenu.c32; do
   [ -s "$LOCAL_ISOLINUX/$asset" ] || { echo "local isolinux template is missing $asset" >&2; exit 8; }
