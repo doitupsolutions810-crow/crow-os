@@ -138,12 +138,15 @@ class NonObjectBodies(unittest.TestCase):
         from crow_os.server import HomeServer, make_handler
         cls.home = HomeServer(Kernel(Path(tempfile.mkdtemp())))
         cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(cls.home))
-        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        cls.http_thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
+        cls.http_thread.start()
         cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
 
     @classmethod
     def tearDownClass(cls):
         cls.httpd.shutdown()
+        cls.http_thread.join(timeout=5)
+        cls.httpd.server_close()
 
     def post(self, path, raw):
         r = urllib.request.Request(self.base + path, data=raw, method="POST",
