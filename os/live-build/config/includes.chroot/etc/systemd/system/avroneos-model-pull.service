@@ -1,0 +1,15 @@
+[Unit]
+Description=Download the default local AvroneOS model
+After=network-online.target avroneos-ollama.service
+Wants=avroneos-ollama.service
+Requires=avroneos-ollama.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/avroneos-pull-model qwen2.5:3b
+TimeoutStartSec=2h
+Restart=on-failure
+RestartSec=2min
+
+[Install]
+WantedBy=multi-user.target
