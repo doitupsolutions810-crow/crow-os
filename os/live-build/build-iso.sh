@@ -313,10 +313,13 @@ mkfs.vfat -F 16 -n AVROEFI "$EFI_IMAGE" >/dev/null
 mmd -i "$EFI_IMAGE" ::/EFI
 mmd -i "$EFI_IMAGE" ::/EFI/BOOT
 mcopy -i "$EFI_IMAGE" "$EFI_WORK/EFI/BOOT/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.EFI
+# Replay the ISO's original El Torito and system-area boot setup after all
+# file mappings, then add UEFI as a second entry. `keep` followed by a new
+# EFI bootspec replaced the catalog with UEFI-only on xorriso 1.5.6.
 xorriso -dev "$ISO" \
   -map "$EFI_IMAGE" /boot/grub/efi.img \
   -map "$EFI_WORK/EFI" /EFI \
-  -boot_image any keep \
+  -boot_image any replay \
   -boot_image any efi_path=/boot/grub/efi.img \
   -commit
 
