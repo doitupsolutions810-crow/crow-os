@@ -15,8 +15,8 @@
       "type": "object",
       "required": ["shape", "color"],
       "properties": {
-        "shape": {"type": "string", "enum": ["orbit", "lattice", "prism", "vector", "pulse", "beacon", "compass", "helix", "quartz", "circuit", "crest", "ripple", "nucleus"]},
-        "color": {"type": "string", "enum": ["frost", "copper", "ember", "amber", "solar", "jade", "aqua", "cobalt", "violet", "rose", "graphite"]}
+        "shape": {"type": "string", "enum": ["orbit", "lattice", "prism", "vector", "pulse", "beacon", "compass", "helix", "quartz", "circuit", "crest", "ripple", "nucleus", "blob", "round", "square", "tall", "wide", "drop", "diamond", "ring", "pill", "star", "hex", "wave", "egg"]},
+        "color": {"type": "string", "enum": ["frost", "copper", "ember", "amber", "solar", "jade", "aqua", "cobalt", "violet", "rose", "graphite", "white", "brown", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "gray"]}
       },
       "additionalProperties": false
     },
