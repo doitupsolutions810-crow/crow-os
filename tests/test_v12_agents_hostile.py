@@ -72,6 +72,17 @@ class AgentValidation(unittest.TestCase):
         self.assertEqual(loaded["avatar"], {"shape": "crest", "color": "aqua"})
         self.assertEqual(self.k.fs.read_file(profile_path), raw)
 
+    def test_agent_manifest_v1_schema_accepts_current_and_legacy_avatar_ids(self):
+        schema_path = Path(__file__).resolve().parents[1] / "schemas" / "agent-manifest-v1.schema.json"
+        schema = json.loads(schema_path.read_text())
+        avatar = schema["properties"]["avatar"]["properties"]
+        shapes = set(avatar["shape"]["enum"])
+        colors = set(avatar["color"]["enum"])
+        self.assertTrue({"orbit", "lattice", "nucleus"}.issubset(shapes))
+        self.assertTrue({"blob", "round", "star"}.issubset(shapes))
+        self.assertTrue({"frost", "cobalt", "graphite"}.issubset(colors))
+        self.assertTrue({"white", "orange", "blue"}.issubset(colors))
+
     def test_unknown_avatar_values_are_refused_but_missing_values_use_crow_default(self):
         modern = self.reg.create("Default Glyph", "Use the Crow default.", avatar={})
         self.assertEqual(modern["avatar"], {"shape": "orbit", "color": "cobalt"})
