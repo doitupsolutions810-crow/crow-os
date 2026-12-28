@@ -45,8 +45,18 @@ class StubOllama(BaseHTTPRequestHandler):
 def start_stub():
     StubOllama.calls = 0
     srv = HTTPServer(("127.0.0.1", 0), StubOllama)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    srv._test_thread = thread
     return srv, f"http://127.0.0.1:{srv.server_address[1]}"
+
+
+def stop_stub(srv):
+    srv.shutdown()
+    thread = getattr(srv, "_test_thread", None)
+    if thread is not None:
+        thread.join(timeout=5)
+    srv.server_close()
 
 
 class LLMWorkerTests(unittest.TestCase):
@@ -68,7 +78,7 @@ class LLMWorkerTests(unittest.TestCase):
             self.assertEqual(StubOllama.calls, 2)
             self.assertTrue(self.ledger.verify()["ok"])
         finally:
-            srv.shutdown()
+            stop_stub(srv)
 
     def test_gate_blocks_before_model_is_called(self):
         srv, url = start_stub()
@@ -80,7 +90,7 @@ class LLMWorkerTests(unittest.TestCase):
             self.assertEqual(job["status"], "failed")
             self.assertEqual(StubOllama.calls, 1)  # coder never reached the model
         finally:
-            srv.shutdown()
+            stop_stub(srv)
 
     def test_unreachable_ollama_fails_closed(self):
         client = OllamaClient(base_url="http://127.0.0.1:9", model="stub", timeout=1)
@@ -119,7 +129,7 @@ class KernelLLMTests(unittest.TestCase):
             job = kernel.run_llm("build the OS", model="stub", base_url=url)
             self.assertEqual(job["status"], "completed", job)
         finally:
-            srv.shutdown()
+            stop_stub(srv)
 
 
 if __name__ == "__main__":
@@ -182,7 +192,8 @@ class Round10RegressionTests(unittest.TestCase):
                 pass
 
         srv = HTTPServer(("127.0.0.1", 0), NoRefStub)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        srv_thread = threading.Thread(target=srv.serve_forever, daemon=True)
+        srv_thread.start()
         try:
             url = f"http://127.0.0.1:{srv.server_address[1]}"
             client = OllamaClient(base_url=url, model="stub")
@@ -197,6 +208,8 @@ class Round10RegressionTests(unittest.TestCase):
             self.assertEqual(job["step"], 2)  # died at tester, governance never ran
         finally:
             srv.shutdown()
+            srv_thread.join(timeout=5)
+            srv.server_close()
 
 
 class Round11RegressionTests(unittest.TestCase):
@@ -240,7 +253,8 @@ class Round11RegressionTests(unittest.TestCase):
                 pass
 
         srv = HTTPServer(("127.0.0.1", 0), NullStub)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        srv_thread = threading.Thread(target=srv.serve_forever, daemon=True)
+        srv_thread.start()
         try:
             client = OllamaClient(base_url=f"http://127.0.0.1:{srv.server_address[1]}",
                                   model="stub")
@@ -248,6 +262,8 @@ class Round11RegressionTests(unittest.TestCase):
                 client.chat("x")
         finally:
             srv.shutdown()
+            srv_thread.join(timeout=5)
+            srv.server_close()
 
 
 class WiringRegressionTests(unittest.TestCase):
