@@ -24,6 +24,7 @@ containerd
 isolinux
 syslinux
 syslinux-common
+syslinux-utils
 git
 cpio
 curl
