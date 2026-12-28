@@ -69,7 +69,7 @@ class AgentProfileApiTests(unittest.TestCase):
         self.agent = self.kernel.agents.create(
             "Profile Test Agent", "Read information for its profile.")
         self.kernel.agent_memory_append(
-            self.agent["id"], "- A durable profile memory note.\\n")
+            self.agent["id"], "- A durable profile memory note.\n")
         self.job_id = self.kernel.workflow.create_job(
             "Review the profile memory and produce a summary.",
             chain=[self.agent["id"], "governance"],
