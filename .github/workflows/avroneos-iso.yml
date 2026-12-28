@@ -3,7 +3,8 @@ name: AvroneOS live USB ISO
 on:
   push:
     branches:
-      - "feat/avroneos-usb-live-image-build"
+      - "main"
+      - "feat/avroneos-usb-image-mainline-2026-12-27"
     paths:
       - "os/live-build/**"
       - "src/crow_os/**"
@@ -52,10 +53,14 @@ jobs:
           test "$(grep '^DEBIAN_SUITE=' os/live-build/sources.lock | cut -d= -f2)" = "trixie"
           test "$(grep '^ARCHITECTURE=' os/live-build/sources.lock | cut -d= -f2)" = "amd64"
           grep -Fq -- "--initsystem systemd" os/live-build/build-iso.sh
+          grep -Fq 'config/bootloaders/isolinux' os/live-build/build-iso.sh
+          grep -Fq 'includes.chroot/root/isolinux' os/live-build/build-iso.sh
           grep -qx "isolinux" os/live-build/config/package-lists/avroneos.list.chroot
           grep -qx "syslinux" os/live-build/config/package-lists/avroneos.list.chroot
           grep -qx "syslinux-common" os/live-build/config/package-lists/avroneos.list.chroot
           grep -qx "cpio" os/live-build/config/package-lists/avroneos.list.chroot
+          test -s /usr/share/live/build/bootloaders/isolinux/isolinux.bin
+          test -s /usr/share/live/build/bootloaders/syslinux_common/vesamenu.c32
 
       - name: Build BIOS + UEFI hybrid image
         run: sudo sh os/live-build/build-iso.sh
