@@ -15,6 +15,7 @@ from .ledger import Ledger
 
 _TOPIC_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,39}\Z")
 EVENT_KIND = "knowledge.signal.published"
+REVIEW_EVENT_KIND = "knowledge.signal.reviewed"
 
 
 class KnowledgeError(ValueError):
@@ -99,6 +100,38 @@ class KnowledgeSignals:
             })
         return self._present(event)
 
+    def review(self, signal_id: str, decision: str,
+               notes: str | None = None) -> dict[str, Any]:
+        """Append a local-operator review decision without rewriting a signal."""
+        if not isinstance(signal_id, str) or not re.fullmatch(r"[0-9a-f]{32}", signal_id):
+            raise KnowledgeError("signal_id must be a 32-character lowercase hexadecimal identifier")
+        if decision not in ("approved", "rejected"):
+            raise KnowledgeError("decision must be approved or rejected")
+        if notes is None or (isinstance(notes, str) and not notes.strip()):
+            clean_notes = ""
+        else:
+            clean_notes = _text(notes, "review notes", 500, multiline=True)
+
+        published = None
+        for entry in self.ledger.read():
+            raw = entry.get("raw") or {}
+            if entry.get("kind") == EVENT_KIND and raw.get("signal_id") == signal_id:
+                published = entry
+                break
+        if published is None:
+            raise KnowledgeError("unknown research signal")
+
+        event = self.ledger.append("crow-os/knowledge-review", REVIEW_EVENT_KIND, {
+            "signal_id": signal_id,
+            "signal_ledger_seq": published.get("seq"),
+            "signal_ledger_digest": published.get("digest"),
+            "decision": decision,
+            "notes": clean_notes,
+            # A role label only: this API does not authenticate a human identity.
+            "reviewed_by": "local-operator",
+        })
+        return self._present(published, event)
+
     def list_signals(self, limit: int = 50, agent_id: str | None = None,
                      topic: str | None = None) -> list[dict[str, Any]]:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= self.MAX_SIGNALS:
@@ -111,18 +144,36 @@ class KnowledgeSignals:
             tag = _topics([topic])[0]
 
         events = []
+        published_by_id: dict[str, dict[str, Any]] = {}
+        reviews_by_id: dict[str, dict[str, Any]] = {}
         for entry in self.ledger.read():
-            if entry.get("kind") != EVENT_KIND:
-                continue
             raw = entry.get("raw")
             if not isinstance(raw, dict):
                 continue
-            if agent_id is not None and raw.get("agent") != agent_id:
-                continue
-            if tag is not None and tag not in (raw.get("topics") or []):
-                continue
-            events.append(entry)
-        return [self._present(entry) for entry in reversed(events[-limit:])]
+            if entry.get("kind") == EVENT_KIND:
+                signal_id = raw.get("signal_id")
+                if not isinstance(signal_id, str):
+                    continue
+                published_by_id[signal_id] = entry
+                if agent_id is not None and raw.get("agent") != agent_id:
+                    continue
+                if tag is not None and tag not in (raw.get("topics") or []):
+                    continue
+                events.append(entry)
+            elif entry.get("kind") == REVIEW_EVENT_KIND:
+                signal_id = raw.get("signal_id")
+                original = published_by_id.get(signal_id)
+                if (original is None
+                        or raw.get("signal_ledger_seq") != original.get("seq")
+                        or raw.get("signal_ledger_digest") != original.get("digest")
+                        or raw.get("decision") not in ("approved", "rejected")):
+                    continue
+                # Ledger order makes the latest valid review event authoritative.
+                reviews_by_id[signal_id] = entry
+        return [
+            self._present(entry, reviews_by_id.get((entry.get("raw") or {}).get("signal_id")))
+            for entry in reversed(events[-limit:])
+        ]
 
     def search(self, query: str, limit: int = 3) -> list[dict[str, Any]]:
         """Return relevant candidate signals, most relevant then newest first."""
@@ -156,8 +207,22 @@ class KnowledgeSignals:
         return [row[2] for row in ranked[:limit]]
 
     @staticmethod
-    def _present(entry: dict[str, Any]) -> dict[str, Any]:
+    def _present(entry: dict[str, Any],
+                 review_entry: dict[str, Any] | None = None) -> dict[str, Any]:
         raw = entry.get("raw") or {}
+        review_raw = (review_entry or {}).get("raw") or {}
+        decision = review_raw.get("decision")
+        status = decision if decision in ("approved", "rejected") else raw.get("status", "candidate")
+        review = None
+        if review_entry is not None and decision in ("approved", "rejected"):
+            review = {
+                "decision": decision,
+                "notes": review_raw.get("notes", ""),
+                "reviewed_by": review_raw.get("reviewed_by", "local-operator"),
+                "created_at": review_entry.get("ts"),
+                "ledger_seq": review_entry.get("seq"),
+                "ledger_digest": review_entry.get("digest"),
+            }
         return {
             "id": raw.get("signal_id"),
             "created_at": entry.get("ts"),
@@ -169,5 +234,6 @@ class KnowledgeSignals:
             "finding": raw.get("finding"),
             "evidence": list(raw.get("evidence") or []),
             "topics": list(raw.get("topics") or []),
-            "status": raw.get("status", "candidate"),
+            "status": status,
+            "review": review,
         }
