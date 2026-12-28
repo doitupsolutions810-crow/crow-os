@@ -121,6 +121,37 @@ class KnowledgeSignals:
         return [self._present(entry) for entry in reversed(events[-limit:])]
 
     @staticmethod
+    def search(self, query: str, limit: int = 3) -> list[dict[str, Any]]:
+        """Return relevant candidate signals, most relevant then newest first."""
+        query = _text(query, "query", 120)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 5:
+            raise KnowledgeError("search limit must be an integer from 1 to 5")
+        tokens = list(dict.fromkeys(
+            token for token in re.findall(r"[a-z0-9][a-z0-9._-]*", query.casefold())
+            if len(token) >= 2
+        ))
+        signals = self.list_signals(limit=self.MAX_SIGNALS)
+        ranked: list[tuple[int, int, dict[str, Any]]] = []
+        for signal in signals:
+            title = str(signal.get("title") or "").casefold()
+            haystack = " ".join([
+                title,
+                str(signal.get("finding") or "").casefold(),
+                " ".join(signal.get("topics") or []).casefold(),
+                " ".join(signal.get("evidence") or []).casefold(),
+            ])
+            if tokens:
+                score = sum(3 if token in title else 1 if token in haystack else 0
+                            for token in tokens)
+            else:
+                score = 2 if query.casefold() in haystack else 0
+            if query.casefold() in haystack:
+                score += 2
+            if score:
+                ranked.append((score, int(signal.get("ledger_seq") or 0), signal))
+        ranked.sort(key=lambda row: (row[0], row[1]), reverse=True)
+        return [row[2] for row in ranked[:limit]]
+
     def _present(entry: dict[str, Any]) -> dict[str, Any]:
         raw = entry.get("raw") or {}
         return {
