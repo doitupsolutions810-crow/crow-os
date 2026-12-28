@@ -817,6 +817,7 @@ async function loadKnowledgeSignals(){
       card.append(el("p","signal-finding",signal.finding||""));
       const when=signal.created_at?new Date(signal.created_at*1000).toLocaleString():"time unavailable";
       card.append(el("div","signal-meta","Published by "+(signal.agent||"unknown agent")+" · ledger #"+signal.ledger_seq+" · "+when));
+      if(signal.job_id) card.append(el("div","signal-meta","Source run: "+signal.job_id));
       if((signal.topics||[]).length) card.append(el("div","signal-meta","Topics: "+signal.topics.join(", ")));
       if((signal.evidence||[]).length) card.append(el("div","signal-meta","Evidence: "+signal.evidence.join(" · ")));
       list.append(card);
