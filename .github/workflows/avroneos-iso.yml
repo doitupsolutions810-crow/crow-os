@@ -59,8 +59,11 @@ jobs:
           grep -qx "syslinux" os/live-build/config/package-lists/avroneos.list.chroot
           grep -qx "syslinux-common" os/live-build/config/package-lists/avroneos.list.chroot
           grep -qx "cpio" os/live-build/config/package-lists/avroneos.list.chroot
-          test -s /usr/share/live/build/bootloaders/isolinux/isolinux.bin
-          test -s /usr/share/live/build/bootloaders/isolinux/vesamenu.c32 || test -s /usr/share/live/build/bootloaders/syslinux/vesamenu.c32 || test -s /usr/share/live/build/bootloaders/syslinux_common/vesamenu.c32 || test -s /usr/lib/syslinux/modules/bios/vesamenu.c32
+          echo "Installed BIOS bootloader assets:"
+          find -L /usr/share/live/build/bootloaders /usr/lib/ISOLINUX /usr/lib/isolinux /usr/lib/syslinux/modules/bios /usr/share/syslinux -type f \\
+            \\( -name isolinux.bin -o -name vesamenu.c32 -o -name ldlinux.c32 -o -name libcom32.c32 \\) -print 2>/dev/null || true
+          test -n "$(find -L /usr/share/live/build/bootloaders /usr/lib/ISOLINUX /usr/lib/isolinux -name isolinux.bin -type f -print -quit 2>/dev/null)"
+          test -n "$(find -L /usr/share/live/build/bootloaders /usr/lib/syslinux/modules/bios -name vesamenu.c32 -type f -print -quit 2>/dev/null)"
 
       - name: Build BIOS + UEFI hybrid image
         run: sudo sh os/live-build/build-iso.sh
