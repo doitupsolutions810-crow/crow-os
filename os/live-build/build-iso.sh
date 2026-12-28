@@ -54,8 +54,8 @@ if [ -z "$SYSlinux_HELPER" ]; then
 fi
 if [ -n "$SYSlinux_HELPER" ]; then
   sed -i -E \
-    -e 's/(^|[^[:alnum:]_-])rsvg([^[:alnum:]_-]|$)/\\1rsvg-convert\\2/g' \
-    -e 's/splash\\.svg splash\\.png/splash.svg -o splash.png/g' \
+    -e 's/(^|[^[:alnum:]_-])rsvg([^[:alnum:]_-]|$)/\1rsvg-convert\2/g' \
+    -e 's/splash\.svg splash\.png/splash.svg -o splash.png/g' \
     "$SYSlinux_HELPER"
   if grep -Eq '(^|[^[:alnum:]_-])rsvg([^[:alnum:]_-]|$)' "$SYSlinux_HELPER"; then
     echo "live-build Syslinux SVG compatibility patch did not apply" >&2
