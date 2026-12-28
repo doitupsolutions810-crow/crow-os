@@ -1,0 +1,141 @@
+name: AvroneOS live USB ISO
+
+on:
+  push:
+    branches:
+      - "main"
+      - "feat/avroneos-usb-image-mainline-2026-12-27"
+    paths:
+      - "os/live-build/**"
+      - "src/crow_os/**"
+      - "apps/crow_os_workspace/**"
+      - "pyproject.toml"
+      - ".github/workflows/avroneos-iso.yml"
+  pull_request:
+    paths:
+      - "os/live-build/**"
+      - "src/crow_os/**"
+      - "apps/crow_os_workspace/**"
+      - "pyproject.toml"
+      - ".github/workflows/avroneos-iso.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: avroneos-iso-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-iso:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout exact Crow-OS commit
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Debian Live build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y live-build debootstrap debian-archive-keyring xorriso squashfs-tools dosfstools mtools \
+            grub-efi-amd64-bin grub-pc-bin syslinux-common syslinux-utils isolinux git ca-certificates cpio
+
+      - name: Validate shell scripts and image configuration
+        run: |
+          sh -n os/live-build/build-iso.sh
+          sh -n os/live-build/config/hooks/live/0500-install-avroneos.hook.chroot
+          sh -n os/live-build/config/includes.chroot/usr/local/sbin/avroneos-firstboot
+          sh -n os/live-build/config/includes.chroot/usr/local/sbin/avroneos-ollama
+          sh -n os/live-build/config/includes.chroot/usr/local/sbin/avroneos-pull-model
+          test "$(grep '^DEBIAN_SUITE=' os/live-build/sources.lock | cut -d= -f2)" = "trixie"
+          test "$(grep '^ARCHITECTURE=' os/live-build/sources.lock | cut -d= -f2)" = "amd64"
+          # The live image must remain Docker-sandboxed, locally bounded and non-self-modifying.
+          ENV_FILE=os/live-build/config/includes.chroot/etc/avroneos/avrone.env
+          grep -qx 'AVRONE_RUNNER=docker' "$ENV_FILE"
+          grep -qx 'AVRONE_ALLOW_NETWORK=false' "$ENV_FILE"
+          grep -qx 'AVRONE_AGENT_CONTAINER=persistent' "$ENV_FILE"
+          grep -qx 'AVRONE_AGENTS_CAN_SHELL=true' "$ENV_FILE"
+          grep -qx 'AVRONE_GOVERNOR=true' "$ENV_FILE"
+          grep -qx 'AVRONE_MAX_PARALLEL=2' "$ENV_FILE"
+          grep -qx 'AVRONE_MIN_PARALLEL=1' "$ENV_FILE"
+          grep -qx 'AVRONE_SELF_EVOLVE=deny' "$ENV_FILE"
+          grep -qx 'AVRONE_SELF_CHANGES=deny' "$ENV_FILE"
+          grep -qx 'AVRONE_PLATFORM_WRITE_ENABLED=false' "$ENV_FILE"
+          grep -Fq -- "--initsystem systemd" os/live-build/build-iso.sh
+          grep -Fq 'LOCAL_ISOLINUX="$CONFIG_DIR/bootloaders/isolinux"' os/live-build/build-iso.sh
+          grep -Fq 'includes.chroot/root/isolinux' os/live-build/build-iso.sh
+          grep -qx "isolinux" os/live-build/config/package-lists/avroneos.list.chroot
+          grep -qx "syslinux" os/live-build/config/package-lists/avroneos.list.chroot
+          grep -qx "syslinux-common" os/live-build/config/package-lists/avroneos.list.chroot
+          grep -qx "syslinux-utils" os/live-build/config/package-lists/avroneos.list.chroot
+          grep -qx "grub-efi-amd64-bin" os/live-build/config/package-lists/avroneos.list.chroot
+          grep -Fq "grub-mkstandalone" os/live-build/build-iso.sh
+          grep -Fq -- '-boot_image any replay' os/live-build/build-iso.sh
+          test "$(grep -Fc -- '-boot_image any next' os/live-build/build-iso.sh)" -ge 2
+          grep -Fq -- '-boot_image any efi_path=/boot/grub/efi.img' os/live-build/build-iso.sh
+          grep -Fq "BOOTX64.EFI" os/live-build/build-iso.sh
+          grep -Fq 'count=16 status=none' os/live-build/build-iso.sh
+          grep -qx "cpio" os/live-build/config/package-lists/avroneos.list.chroot
+          echo "Locating BIOS bootloader assets using the same roots as the image builder:"
+          BOOTLOADER_ROOT=/usr/share/live/build/bootloaders
+          BIOS_MODULES=/usr/lib/syslinux/modules/bios
+          find_bootloader_asset() {
+            asset="$1"
+            for candidate in \
+              "$BOOTLOADER_ROOT/isolinux/$asset" \
+              "$BOOTLOADER_ROOT/syslinux_common/$asset" \
+              "$BOOTLOADER_ROOT/syslinux/$asset" \
+              "$BIOS_MODULES/$asset" \
+              "/usr/lib/ISOLINUX/$asset" \
+              "/usr/lib/isolinux/$asset" \
+              "/usr/share/syslinux/$asset"; do
+              if [ -s "$candidate" ]; then
+                printf '%s\n' "$candidate"
+                return 0
+              fi
+            done
+            for root in "$BOOTLOADER_ROOT" /usr/lib/ISOLINUX /usr/lib/isolinux "$BIOS_MODULES" /usr/share/syslinux; do
+              [ -d "$root" ] || continue
+              candidate=$(find -L "$root" -name "$asset" -type f -print -quit 2>/dev/null || true)
+              if [ -n "$candidate" ] && [ -s "$candidate" ]; then
+                printf '%s\n' "$candidate"
+                return 0
+              fi
+            done
+            return 1
+          }
+          for asset in isolinux.bin vesamenu.c32; do
+            resolved=$(find_bootloader_asset "$asset") || {
+              echo "missing installed BIOS bootloader asset: $asset" >&2
+              exit 1
+            }
+            printf '%s -> %s\n' "$asset" "$resolved"
+            [ -s "$resolved" ] || { echo "empty bootloader asset: $resolved" >&2; exit 1; }
+          done
+
+      - name: Build BIOS + UEFI hybrid image
+        run: sudo sh os/live-build/build-iso.sh
+
+      - name: Verify checksums and image metadata
+        run: |
+          cd dist
+          sha256sum --check avroneos-debian-trixie-amd64.iso.sha256
+          test -s avroneos-debian-trixie-amd64.iso.manifest.txt
+          grep -Eiq 'El Torito boot img.*BIOS|platform.*0x00' avroneos-debian-trixie-amd64.iso.eltorito.txt
+          grep -Eiq 'UEFI|platform.*0xef' avroneos-debian-trixie-amd64.iso.eltorito.txt
+          file avroneos-debian-trixie-amd64.iso
+
+      - name: Upload AvroneOS ISO and provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: avroneos-debian-trixie-amd64
+          path: |
+            dist/avroneos-debian-trixie-amd64.iso
+            dist/avroneos-debian-trixie-amd64.iso.sha256
+            dist/avroneos-debian-trixie-amd64.iso.manifest.txt
+            dist/avroneos-debian-trixie-amd64.iso.eltorito.txt
+          if-no-files-found: error
+          retention-days: 14

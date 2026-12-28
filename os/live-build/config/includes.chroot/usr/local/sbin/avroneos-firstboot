@@ -1,0 +1,32 @@
+#!/bin/sh
+set -eu
+DONE=/var/lib/avroneos/firstboot.done
+if [ -f "$DONE" ]; then exit 0; fi
+id avrone >/dev/null 2>&1 || useradd --create-home --home-dir /home/avrone --shell /bin/bash avrone
+usermod --append --groups sudo,docker,netdev,avahi avrone
+exec </dev/tty1 >/dev/tty1 2>&1
+printf '\nAvroneOS first boot\n'
+printf 'Create a password for the local operator account "avrone".\n'
+printf 'This password protects desktop sign-in and sudo access.\n\n'
+passwd avrone
+
+# The Workspace is not exposed without authentication. Generate a unique
+# per-install credential on the first boot and keep it out of the image itself.
+AUTH_ENV=/etc/avroneos/crow-workspace.env
+install -d -o root -g avrone -m 0750 /etc/avroneos
+if [ ! -s "$AUTH_ENV" ]; then
+  AUTH_PASSWORD=$(openssl rand -hex 32)
+  (umask 027; printf 'CROW_AUTH_REQUIRED=true\nCROW_AUTH_USERNAME=crow\nCROW_AUTH_PASSWORD=%s\n' "$AUTH_PASSWORD" > "$AUTH_ENV")
+  chown root:avrone "$AUTH_ENV"
+  chmod 0640 "$AUTH_ENV"
+  printf '\nCrow Workspace login (shown once):\n'
+  printf 'Username: crow\nPassword: %s\n' "$AUTH_PASSWORD"
+  printf 'Store this password securely. It can be retrieved later with sudo from %s.\n\n' "$AUTH_ENV"
+fi
+
+install -d -o root -g root -m 0755 /var/lib/avroneos
+touch "$DONE"
+chmod 0600 "$DONE"
+printf '\nAvroneOS is ready. Sign in as "avrone" with the password you just created.\n'
+printf 'Avrone Chat :8710 | Crow Workspace :8765 | Crow Kernel :8787\n\n'
+sleep 3
