@@ -207,7 +207,7 @@ class KnowledgeSignalTests(unittest.TestCase):
                 return self.reply
 
         objective = (
-            "Analyze the experiment and summarize the result.\\n"
+            "Analyze the experiment and summarize the result.\n"
             "knowledge publish: Quantum lattice measurement"
         )
         answer = (
