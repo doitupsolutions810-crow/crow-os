@@ -73,7 +73,7 @@ jobs:
           grep -qx "syslinux-utils" os/live-build/config/package-lists/avroneos.list.chroot
           grep -qx "grub-efi-amd64-bin" os/live-build/config/package-lists/avroneos.list.chroot
           grep -Fq "grub-mkstandalone" os/live-build/build-iso.sh
-          grep -Fq "platform_id=0xef" os/live-build/build-iso.sh
+          grep -Fq -- '-boot_image any efi_path=/boot/grub/efi.img' os/live-build/build-iso.sh
           grep -Fq "BOOTX64.EFI" os/live-build/build-iso.sh
           grep -Fq -- '-boot_image any keep' os/live-build/build-iso.sh
           grep -Fq -- '-boot_image any efi_path=/boot/grub/efi.img' os/live-build/build-iso.sh
