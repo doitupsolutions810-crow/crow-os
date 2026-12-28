@@ -5,7 +5,10 @@ any agent's private memory. The signed ledger remains the source of truth.
 """
 from __future__ import annotations
 
+import hashlib
+import math
 import re
+import threading
 import uuid
 from typing import Any
 
@@ -15,6 +18,7 @@ from .ledger import Ledger
 
 _TOPIC_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,39}\Z")
 EVENT_KIND = "knowledge.signal.published"
+IMPORT_EVENT_KIND = "knowledge.signal.imported"
 REVIEW_EVENT_KIND = "knowledge.signal.reviewed"
 
 
@@ -72,6 +76,7 @@ class KnowledgeSignals:
     def __init__(self, agents: AgentRegistry, ledger: Ledger):
         self.agents = agents
         self.ledger = ledger
+        self._import_lock = threading.Lock()
 
     def publish(self, agent_id: str, title: str, finding: str,
                 evidence: Any = None, topics: Any = None,
@@ -100,6 +105,98 @@ class KnowledgeSignals:
             })
         return self._present(event)
 
+    @staticmethod
+    def validate_remote_signal(value: Any) -> dict[str, Any]:
+        """Validate bounded peer data before the receiver writes anything."""
+        if not isinstance(value, dict):
+            raise KnowledgeError("remote signal must be an object")
+        source_id = value.get("id")
+        if not isinstance(source_id, str) or not re.fullmatch(r"[0-9a-f]{32}", source_id):
+            raise KnowledgeError("remote signal id is invalid")
+        created_at = value.get("created_at")
+        if isinstance(created_at, bool) or not isinstance(created_at, (int, float)) or not math.isfinite(created_at):
+            raise KnowledgeError("remote signal timestamp must be a finite number")
+        ledger_seq = value.get("ledger_seq")
+        if isinstance(ledger_seq, bool) or not isinstance(ledger_seq, int) or ledger_seq < 0:
+            raise KnowledgeError("remote signal ledger sequence is invalid")
+        ledger_digest = value.get("ledger_digest")
+        if not isinstance(ledger_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", ledger_digest):
+            raise KnowledgeError("remote signal ledger digest is invalid")
+        agent = _text(value.get("agent"), "remote agent id", 48)
+        job_id = value.get("job_id")
+        if job_id is not None:
+            job_id = _text(job_id, "remote job id", 64)
+        return {
+            "id": source_id, "created_at": float(created_at),
+            "ledger_seq": ledger_seq, "ledger_digest": ledger_digest,
+            "agent": agent, "job_id": job_id,
+            "title": _text(value.get("title"), "title", 160),
+            "finding": _text(value.get("finding"), "finding", 5_000, multiline=True),
+            "evidence": _evidence(value.get("evidence")),
+            "topics": _topics(value.get("topics")),
+        }
+
+    def export_signals(self, limit: int = 10) -> list[dict[str, Any]]:
+        """Export only this home's original publications, never imports or reviews."""
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 10:
+            raise KnowledgeError("export limit must be an integer from 1 to 10")
+        events = [entry for entry in self.ledger.read()
+                  if entry.get("kind") == EVENT_KIND and isinstance(entry.get("raw"), dict)]
+        result = []
+        for entry in events[-limit:]:
+            signal = self._present(entry)
+            result.append({key: signal[key] for key in (
+                "id", "created_at", "ledger_seq", "ledger_digest", "agent",
+                "job_id", "title", "finding", "evidence", "topics")})
+        return result
+
+    def import_signal(self, peer_name: str, value: Any) -> tuple[dict[str, Any], bool]:
+        """Store a remote finding as a local candidate; return (signal, was_imported)."""
+        peer_name = _text(peer_name, "peer name", 48)
+        remote = self.validate_remote_signal(value)
+        with self._import_lock:
+            for entry in self.ledger.read():
+                raw = entry.get("raw") or {}
+                if (entry.get("kind") == IMPORT_EVENT_KIND
+                        and raw.get("origin_peer") == peer_name
+                        and raw.get("source_signal_id") == remote["id"]):
+                    review = self._latest_review(raw.get("signal_id"))
+                    return self._present(entry, review), False
+            local_id = hashlib.sha256(
+                f"crow-knowledge-import\\0{peer_name}\\0{remote['id']}".encode()
+            ).hexdigest()[:32]
+            event = self.ledger.append("crow-os/knowledge-federation", IMPORT_EVENT_KIND, {
+                "signal_id": local_id,
+                "source_signal_id": remote["id"],
+                "origin_peer": peer_name,
+                "origin_created_at": remote["created_at"],
+                "origin_ledger_seq": remote["ledger_seq"],
+                "origin_ledger_digest": remote["ledger_digest"],
+                "agent": remote["agent"], "job_id": remote["job_id"],
+                "title": remote["title"], "finding": remote["finding"],
+                "evidence": remote["evidence"], "topics": remote["topics"],
+                "status": "candidate",
+            })
+            return self._present(event), True
+
+    def _latest_review(self, signal_id: str | None = None) -> dict[str, Any] | None:
+        original = None
+        latest = None
+        for entry in self.ledger.read():
+            raw = entry.get("raw") or {}
+            if entry.get("kind") in (EVENT_KIND, IMPORT_EVENT_KIND) and raw.get("signal_id") == signal_id:
+                original = entry
+            elif entry.get("kind") == REVIEW_EVENT_KIND and raw.get("signal_id") == signal_id:
+                latest = entry
+        if original is None or latest is None:
+            return None
+        raw = latest.get("raw") or {}
+        if (raw.get("signal_ledger_seq") == original.get("seq")
+                and raw.get("signal_ledger_digest") == original.get("digest")
+                and raw.get("decision") in ("approved", "rejected")):
+            return latest
+        return None
+
     def review(self, signal_id: str, decision: str,
                notes: str | None = None) -> dict[str, Any]:
         """Append a local-operator review decision without rewriting a signal."""
@@ -115,7 +212,7 @@ class KnowledgeSignals:
         published = None
         for entry in self.ledger.read():
             raw = entry.get("raw") or {}
-            if entry.get("kind") == EVENT_KIND and raw.get("signal_id") == signal_id:
+            if entry.get("kind") in (EVENT_KIND, IMPORT_EVENT_KIND) and raw.get("signal_id") == signal_id:
                 published = entry
                 break
         if published is None:
@@ -150,7 +247,7 @@ class KnowledgeSignals:
             raw = entry.get("raw")
             if not isinstance(raw, dict):
                 continue
-            if entry.get("kind") == EVENT_KIND:
+            if entry.get("kind") in (EVENT_KIND, IMPORT_EVENT_KIND):
                 signal_id = raw.get("signal_id")
                 if not isinstance(signal_id, str):
                     continue
@@ -236,4 +333,9 @@ class KnowledgeSignals:
             "topics": list(raw.get("topics") or []),
             "status": status,
             "review": review,
+            "origin_peer": raw.get("origin_peer"),
+            "source_signal_id": raw.get("source_signal_id"),
+            "origin_created_at": raw.get("origin_created_at"),
+            "origin_ledger_seq": raw.get("origin_ledger_seq"),
+            "origin_ledger_digest": raw.get("origin_ledger_digest"),
         }
