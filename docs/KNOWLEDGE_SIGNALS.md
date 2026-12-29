@@ -51,6 +51,23 @@ knowledge publish: Quantum lattice measurement
 
 The kernel checks the agent's signed `TOOL knowledge.publish` capability before writing. It publishes the agent's completed response as the finding, links the signal to its originating job, and always labels it `candidate`. The signal response and discovery API expose that source job ID for traceability. Only the first matching directive in a run is processed. Without the grant, with tools disabled, or without the directive, no publication occurs. Publication does not verify or promote the finding.
 
+## Portable peer contract
+
+Each exported research finding follows the versioned
+`schemas/knowledge-signal-v1.schema.json` contract. The record carries the
+source signal ID, creation time, source ledger sequence and digest, agent/job
+attribution, title, finding, evidence references and normalized topic tags.
+Version 1 rejects unknown fields, non-finite or negative timestamps,
+malformed identifiers/digests, and out-of-bound text or tag collections.
+Additive fields require a new contract version rather than silently changing
+the meaning of an existing record.
+
+The source ledger digest is retained as origin provenance; it is not a digest
+in the receiving home's local ledger. The receiver validates the contract
+before importing, and the imported record remains a local `candidate`. This
+does not transfer the source home's review decision or establish that its
+claim is true.
+
 ## Explicit peer exchange
 
 A home may send up to 10 of its own original research publications to a registered federation peer. In the Shared Research panel, select a registered peer and choose **Sync original candidates**, or call:
