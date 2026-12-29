@@ -305,6 +305,43 @@ class KnowledgeSignalTests(unittest.TestCase):
         self.assertEqual(job["status"], "completed")
         self.assertEqual(self.kernel.knowledge.list_signals(), [])
 
+    def test_federated_signal_matches_versioned_contract_and_rejects_extensions(self):
+        signal = self.kernel.knowledge.publish(
+            self.first["id"], "Interoperable result",
+            "This finding is exported with its source ledger provenance.",
+            evidence=["experiment:portable-1"], topics=["federation", "research"])
+        exported = self.kernel.knowledge.export_signals(limit=10)[0]
+        schema_path = (Path(__file__).resolve().parents[1]
+                       / "schemas" / "knowledge-signal-v1.schema.json")
+        schema = json.loads(schema_path.read_text())
+
+        contract_fields = {
+            "id", "created_at", "ledger_seq", "ledger_digest", "agent",
+            "job_id", "title", "finding", "evidence", "topics",
+        }
+        self.assertEqual(schema["required"], sorted(contract_fields))
+        self.assertEqual(set(schema["properties"]), contract_fields)
+        self.assertFalse(schema["additionalProperties"])
+        self.assertEqual(set(exported), contract_fields)
+        validated = self.kernel.knowledge.validate_remote_signal(exported)
+        self.assertEqual(validated["id"], signal["id"])
+        self.assertEqual(validated["ledger_digest"], signal["ledger_digest"])
+        self.assertEqual(validated["topics"], ["federation", "research"])
+
+        invalid_records = []
+        extra = dict(exported, trust="verified")
+        invalid_records.append(extra)
+        negative_time = dict(exported, created_at=-1)
+        invalid_records.append(negative_time)
+        boolean_sequence = dict(exported, ledger_seq=True)
+        invalid_records.append(boolean_sequence)
+        bad_digest = dict(exported, ledger_digest="A" * 64)
+        invalid_records.append(bad_digest)
+        for invalid in invalid_records:
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(KnowledgeError):
+                    self.kernel.knowledge.validate_remote_signal(invalid)
+
     def test_local_api_can_publish_and_retrieve_signals(self):
         home = HomeServer(self.kernel)
         server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(home))
