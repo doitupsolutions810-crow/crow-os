@@ -114,6 +114,10 @@ class KnowledgeSignals:
             "id", "created_at", "ledger_seq", "ledger_digest", "agent",
             "job_id", "title", "finding", "evidence", "topics",
         }
+        missing = allowed_fields - set(value)
+        if missing:
+            names = ", ".join(sorted(missing))
+            raise KnowledgeError(f"remote signal is missing required fields: {names}")
         unexpected = set(value) - allowed_fields
         if unexpected:
             names = ", ".join(sorted(str(name)[:80] for name in unexpected)[:8])
@@ -135,14 +139,20 @@ class KnowledgeSignals:
         job_id = value.get("job_id")
         if job_id is not None:
             job_id = _text(job_id, "remote job id", 64)
+        evidence = _evidence(value.get("evidence"))
+        if value.get("evidence") != evidence:
+            raise KnowledgeError("remote evidence references must be normalized and unique")
+        topics = _topics(value.get("topics"))
+        if value.get("topics") != topics:
+            raise KnowledgeError("remote topic tags must be normalized and unique")
         return {
             "id": source_id, "created_at": float(created_at),
             "ledger_seq": ledger_seq, "ledger_digest": ledger_digest,
             "agent": agent, "job_id": job_id,
             "title": _text(value.get("title"), "title", 160),
             "finding": _text(value.get("finding"), "finding", 5_000, multiline=True),
-            "evidence": _evidence(value.get("evidence")),
-            "topics": _topics(value.get("topics")),
+            "evidence": evidence,
+            "topics": topics,
         }
 
     def export_signals(self, limit: int = 10) -> list[dict[str, Any]]:
