@@ -319,7 +319,8 @@ class KnowledgeSignalTests(unittest.TestCase):
             "id", "created_at", "ledger_seq", "ledger_digest", "agent",
             "job_id", "title", "finding", "evidence", "topics",
         }
-        self.assertEqual(schema["required"], sorted(contract_fields))
+        self.assertEqual(set(schema["required"]), contract_fields)
+        self.assertEqual(len(schema["required"]), len(contract_fields))
         self.assertEqual(set(schema["properties"]), contract_fields)
         self.assertFalse(schema["additionalProperties"])
         self.assertEqual(set(exported), contract_fields)
@@ -337,6 +338,15 @@ class KnowledgeSignalTests(unittest.TestCase):
         invalid_records.append(boolean_sequence)
         bad_digest = dict(exported, ledger_digest="A" * 64)
         invalid_records.append(bad_digest)
+        missing_topic_list = dict(exported)
+        missing_topic_list.pop("topics")
+        invalid_records.append(missing_topic_list)
+        duplicate_topic = dict(exported, topics=["research", "research"])
+        invalid_records.append(duplicate_topic)
+        noncanonical_topic = dict(exported, topics=["Research"])
+        invalid_records.append(noncanonical_topic)
+        duplicate_evidence = dict(exported, evidence=["experiment:portable-1", "experiment:portable-1"])
+        invalid_records.append(duplicate_evidence)
         for invalid in invalid_records:
             with self.subTest(invalid=invalid):
                 with self.assertRaises(KnowledgeError):
