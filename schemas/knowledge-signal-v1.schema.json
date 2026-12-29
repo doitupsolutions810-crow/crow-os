@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://crow-os.local/schemas/knowledge-signal-v1.schema.json",
+  "title": "Federated Research Signal v1",
+  "description": "Portable source-home research publication. The ledger digest is origin provenance, not a digest in the receiving home's ledger.",
+  "type": "object",
+  "required": [
+    "id",
+    "created_at",
+    "ledger_seq",
+    "ledger_digest",
+    "agent",
+    "job_id",
+    "title",
+    "finding",
+    "evidence",
+    "topics"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "created_at": {
+      "type": "number",
+      "minimum": 0
+    },
+    "ledger_seq": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "ledger_digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "agent": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 48
+    },
+    "job_id": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "finding": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 5000
+    },
+    "evidence": {
+      "type": "array",
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 512
+      }
+    },
+    "topics": {
+      "type": "array",
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9._-]{0,39}$"
+      }
+    }
+  },
+  "additionalProperties": false
+}
